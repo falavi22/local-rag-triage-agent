@@ -28,3 +28,16 @@ BM25 matches them exactly.
 
 ## English only
 Documents, queries and answers are in English, which keeps models and evaluation simple.
+
+## Triage priority from the documentation, not from the LLM
+The priority of each error code is defined in the Error Code Reference and is read
+from the retrieved entry. An LLM could misclassify a safety-relevant error.
+
+## Unknown error codes are treated as critical
+A message without a code, or with a code that is not documented, cannot be
+classified safely. Escalating it for manual review is the safe default; the task
+defines two priorities (routine / critical), so no third class is introduced.
+
+## Heading detection by numbering, confirmed by typography
+Numbering patterns are document-independent; font sizes differ between documents.
+Typography is only compared relative to the body text of the same document.

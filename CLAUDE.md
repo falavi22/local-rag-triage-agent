@@ -26,9 +26,11 @@ Read at the start of every session:
   and `docker compose up` works.
 
 ## Permissions
-- Without asking: app/, tests/, STATUS.md, REASONING.md, checkboxes in REQUIREMENTS.md
+- Without asking: app/, tests/, STATUS.md, REASONING.md, the v1 and Rebuild
+  columns in REQUIREMENTS.md
 - Ask first: requirements.txt, compose.yaml, .env.example, README.md, n8n/, documents/
-- Never: delete files, rewrite git history, push
+- Never: rewrite git history, push, delete files (except deletions listed in an
+  approved step plan)
 
 ## Scope
 Work only on the current step. No unrequested features or refactoring.
@@ -58,5 +60,6 @@ Ask instead of guessing.
 3. Implement and run the tests. Failures of old RAG modules caused by the new
    documents are reported, not fixed.
 4. Summarise what was done and why.
-5. Update STATUS.md and REASONING.md; tick verified items in REQUIREMENTS.md.
+5. Update STATUS.md and REASONING.md; mark verified items in the Rebuild column
+   of REQUIREMENTS.md.
 6. After approval, commit the step.
