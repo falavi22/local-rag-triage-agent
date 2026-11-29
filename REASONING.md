@@ -41,3 +41,25 @@ defines two priorities (routine / critical), so no third class is introduced.
 ## Heading detection by numbering, confirmed by typography
 Numbering patterns are document-independent; font sizes differ between documents.
 Typography is only compared relative to the body text of the same document.
+
+## Extraction: tables with page.find_tables(), default settings
+With PyMuPDF 1.26.4 the default ("lines") strategy finds every table in the
+documents; the counts were checked against the rendered pages. The "text" strategy
+was tried and rejected: it treats the whole page as one table. Lines whose centre
+lies inside a table area are dropped, so table text appears only once.
+Multi-line cells are joined with a space.
+
+## Extraction: font size from the dominant span, bold flag from the first span
+In numbered steps and bullet lists the marker ("1.", "•") is set in 10.0 pt and
+the text in 9.4 pt. The first span would make every step look larger than body
+text, which Step 2 would read as heading typography. The span with the most
+characters gives the size of the text itself. The bold flag stays on the first
+span, because subsection headings ("1.1 Scope.") are bold only at the start.
+
+## Extraction: y0 for lines and tables
+The PDF stream order is not the reading order (the footer comes first). Lines and
+tables carry their top position, are sorted by it, and Step 2 uses it to assign
+each table to the section it belongs to.
+
+## Footer detection independent of the page count
+"Page <n> of <m>" is matched for any numbers, so documents of other lengths work.

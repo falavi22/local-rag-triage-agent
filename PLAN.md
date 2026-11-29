@@ -26,11 +26,17 @@ see Step 2.
 ## Step 1 – Extraction (app/rag/extract.py)
 Output per page (dataclasses with type hints):
 - page number (1-based)
-- text lines outside tables: text, font size, bold flag (first span)
-- tables as lists of rows (first row = column names), multi-line cells joined
+- text lines outside tables: text, font size (span with the most characters;
+  list markers "•" and "1." have a different size), bold flag (first span),
+  y0 (top of the line)
+- tables as lists of rows (first row = column names), multi-line cells joined,
+  y0 (top of the table)
+- lines and tables sorted by y0 (reading order); y0 lets Step 2 place each table
+  in its section
 
-"Page X of 3" lines are removed. Text inside tables is not repeated as lines.
-A script prints pages, lines and tables per document.
+Footer lines ("Page <n> of <m>", any numbers) are removed. Text inside tables is
+not repeated as lines. A script prints pages, lines and tables per document:
+`python -m app.rag.extract [documents_dir]` (default "documents").
 
 Acceptance (tests/test_extract.py):
 - no line contains "Page X of 3"
@@ -65,6 +71,8 @@ comparison table is complete in one chunk; the E-405 row chunk contains
 ## Step 3 – Indexing (app/rag/index.py)
 - Ollama embeddings; model name and URL from environment variables
   (default qwen3-embedding:0.6b).
+- Documents directory from the environment variable DOCUMENTS_DIR (indexing runs
+  in Docker); Step 1 takes it as a command-line argument.
 - Normalised vectors, cosine distance, collection name includes the model name.
 
 ## Step 4 – Retrieval (app/rag/retrieve.py)

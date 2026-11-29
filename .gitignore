@@ -9,3 +9,4 @@ Dockerfile.local
 compose.original.yaml
 compose.delivery.yaml
 n8n/triage-workflow.json
+.venv/
