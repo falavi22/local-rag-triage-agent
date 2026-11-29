@@ -48,8 +48,9 @@ Suggestions go under "Open questions" in STATUS.md.
 - ChromaDB metadata accepts scalar values only; store lists as comma-separated strings.
 - app/rag_answer.py, app/triage_evidence.py and app/recurrence.py depend on the
   previous documents and will fail with the new ones; they are replaced in Step 7.
-- page.find_tables() misses some tables (e.g. E-101/E-102 on page 2 of
-  error_codes.pdf); verify table counts against the PDF.
+- Table detection depends on the PyMuPDF version: newer versions miss the
+  E-101/E-102 table on page 2 of error_codes.pdf. Keep the pinned version;
+  tests/test_extract.py checks the table counts.
 
 ## When unsure
 Ask instead of guessing.

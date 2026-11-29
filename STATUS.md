@@ -38,7 +38,3 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
   To be resolved in Step 7.
-- CLAUDE.md, "Known pitfalls": with PyMuPDF 1.26.4 and the current documents,
-  page.find_tables() finds all tables, including E-101/E-102 on page 2 of
-  error_codes.pdf (counts verified against the rendered pages). Update or keep
-  the note as a general warning?
