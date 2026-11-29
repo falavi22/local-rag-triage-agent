@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+*.bak
+.pytest_cache/
+chroma_db/
+documents_v2/
+Dockerfile.local
+compose.original.yaml
+compose.delivery.yaml
+n8n/triage-workflow.json

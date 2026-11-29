@@ -1,0 +1,83 @@
+services:
+
+  ollama:
+    image: ollama/ollama:0.40.18
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  ollama-init:
+    image: ollama/ollama:0.40.18
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        ollama pull qwen3-embedding:0.6b &&
+        ollama pull "$$OLLAMA_MODEL"
+
+  rag-index:
+    build: .
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./documents:/project/documents:ro
+      - chroma_data:/project/chroma_db
+    command: ["python", "-m", "app.index_documents"]
+
+  rag-api-v2:
+    build: .
+    depends_on:
+      rag-index:
+        condition: service_completed_successfully
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+    volumes:
+      - ./documents:/project/documents:ro
+      - chroma_data:/project/chroma_db
+    ports:
+      - "127.0.0.1:${RAG_PORT:-8000}:8000"
+    command:
+      - uvicorn
+      - app.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.46.6
+    entrypoint: ["tini", "--", "/bin/sh", "/workflows/start-n8n.sh"]
+    depends_on:
+      rag-api-v2:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    environment:
+      N8N_SECURE_COOKIE: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+
+volumes:
+  ollama_data:
+  chroma_data:
+  n8n_data:
