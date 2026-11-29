@@ -1,70 +1,62 @@
-# Project instructions for the coding agent
+# Agent instructions
 
-## Goal
-Take-home task: a local RAG triage agent for technical support (see TASK.md).
-Deadline: Friday, 4 December 2026 (Git repo + short live demo).
-The owner (Farzaneh) must be able to explain every part in the demo, so clarity
-beats cleverness.
+## Project
+Local RAG triage agent for technical support. Incoming error messages, support
+requests and log excerpts are matched against technical documentation; the system
+proposes a solution with its sources and forwards critical problems with priority.
+Every component should be easy to read, explain and review.
 
-## Read first, every session
-1. TASK.md – what must be delivered (acceptance checklist)
-2. status.md – where we are, what is next
-3. reasoning.md – why things are the way they are
-4. docs/rag_rebuild_plan.md – the detailed plan for each step
+## Context files
+Read at the start of every session:
+1. REQUIREMENTS.md – what the system must do
+2. STATUS.md – current state and next step
+3. REASONING.md – engineering decisions
+4. PLAN.md – specification of each step
 
-## Hard rules
+## Rules
 - Everything runs locally. No cloud or paid AI APIs.
-- English only (documents, questions, answers).
-- Citations (file, page, section) come from chunk metadata, never from the LLM.
-- Model names (LLM and embeddings) come from environment variables, never hard-coded.
-- No new ML dependencies (torch, sentence-transformers, ...) without approval.
+- Language: English (documents, queries and answers).
+- Citations (document, page, section) are built from chunk metadata, never by the LLM.
+- Model names (LLM and embeddings) come from environment variables.
+- No new ML dependencies (e.g. torch, sentence-transformers) without approval.
 
-## Safety of the submission
-- The tag `v1-submittable` marks the last version that fully works. Never move or delete it.
-- New work happens on the branch `rag-rebuild`. Merge into main only when all tests
-  pass and `docker compose up` works.
+## Branches
+- Tag `v1`: last fully working version. Never move or delete it.
+- Branch `rag-rebuild`: current work. Merged into main only when all tests pass
+  and `docker compose up` works.
 
 ## Permissions
-- May change without asking: app/, tests/, status.md, reasoning.md, TASK.md checkboxes
-- Ask before changing: requirements.txt, compose.yaml, .env.example, README.md,
-  n8n workflows, anything in documents/
+- Without asking: app/, tests/, STATUS.md, REASONING.md, checkboxes in REQUIREMENTS.md
+- Ask first: requirements.txt, compose.yaml, .env.example, README.md, n8n/, documents/
 - Never: delete files, rewrite git history, push
 
 ## Scope
-Work only on the task of the current step. Do not add features, refactor
-unrelated code or "improve" things that were not asked for. If you see something
-worth changing, write it under "Open questions" in status.md instead.
+Work only on the current step. No unrequested features or refactoring.
+Suggestions go under "Open questions" in STATUS.md.
 
-## Where new code goes
-The new RAG code lives in the package app/rag/. Old modules stay untouched until
-Step 7, where they are replaced.
-
-## Conventions
-- Python with type hints; Pydantic models for API input and output
-- Tests with pytest in tests/; every new function that matters gets a test
-- Configuration via .env (never hard-code paths, model names or URLs)
-- Small, readable functions; short comments only where the "why" is not obvious
+## Code
+- New RAG code: package app/rag/. Old modules stay unchanged until Step 7.
+- Python with type hints; Pydantic models for API input and output.
+- pytest tests in tests/ for every function that matters.
+- Configuration via .env; no hard-coded paths, model names or URLs.
 
 ## Known pitfalls
-- Long pasted messages get cut off: the task description lives in files, not in chat.
-- Docker needs permission the agent may not have: ask the owner to run docker commands.
-- Ollama runs inside the compose stack (exposed only on 127.0.0.1:11434 when needed).
-- ChromaDB metadata accepts only scalar values: store lists as comma-separated strings.
-- The old RAG modules (app/rag_answer.py, app/triage_evidence.py, app/recurrence.py)
-  were built for the old documents and will break. Do not fix them; they are
-  replaced in Step 7.
-- page.find_tables() does not detect every table (e.g. the E-101/E-102 table on
-  page 2 of error_codes.pdf). Always check table counts against the PDF.
+- Docker commands may require permissions the agent does not have; ask the user.
+- Ollama runs inside the compose stack (exposed on 127.0.0.1:11434 when needed).
+- ChromaDB metadata accepts scalar values only; store lists as comma-separated strings.
+- app/rag_answer.py, app/triage_evidence.py and app/recurrence.py depend on the
+  previous documents and will fail with the new ones; they are replaced in Step 7.
+- page.find_tables() misses some tables (e.g. E-101/E-102 on page 2 of
+  error_codes.pdf); verify table counts against the PDF.
 
 ## When unsure
-Ask. Do not guess, and do not work around a blocker silently.
+Ask instead of guessing.
 
-## Workflow (one step at a time)
-1. Read TASK.md, status.md and reasoning.md.
-2. Propose a short plan for the next step only. Wait for approval.
-3. Implement and run the tests. New tests must pass. Old tests that fail only
-   because the documents changed (old RAG modules) are reported, not fixed.
-4. Explain in simple words what you did and why.
-5. Update status.md (done / next), tick TASK.md items that now really work,
-   and add new decisions to reasoning.md.
-6. Wait for approval, then make one small git commit for this step.
+## Workflow
+1. Read the context files.
+2. Propose a short plan for the current step and wait for approval.
+3. Implement and run the tests. Failures of old RAG modules caused by the new
+   documents are reported, not fixed.
+4. Summarise what was done and why.
+5. Update STATUS.md and REASONING.md; tick verified items in REQUIREMENTS.md.
+6. After approval, commit the step.
