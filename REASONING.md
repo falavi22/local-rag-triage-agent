@@ -153,3 +153,49 @@ takes under a minute for 102 chunks, so incremental updates are not needed.
 Vectors always come from Ollama; the collection has no embedding function, so
 ChromaDB never downloads or runs its own default model. ChromaDB telemetry is
 switched off, so nothing leaves the machine.
+
+## Retrieval: dense and BM25 fused with RRF
+Dense search finds paraphrases ("sensor not responding" for a timeout); BM25
+finds exact IDs (E-404, S3, TL300-TG) that embeddings blur. RRF (k=60) combines
+the two by rank, so their different score scales need no calibration. Each
+result keeps its dense and BM25 rank, so a ranking can be explained.
+
+## Dense scores in memory
+BM25 needs all chunk texts in memory anyway, so the retriever also loads all
+vectors once and computes cosine similarity for every chunk (a dot product of
+normalised vectors). Every chunk then has an exact dense rank, including forced
+candidates outside the dense top 20. ChromaDB stores the index; at 102 chunks a
+nearest-neighbour query would give the same result. Assumption: the corpus stays
+small (hundreds to a few thousand chunks).
+
+## Error codes are always candidates
+A chunk that names the code from the query must not be lost because neither list
+ranks it in its top 20. Such chunks join the pool and compete with their real
+ranks; they are not appended at the end. Every code occurs in 10–19 chunks, so
+this adds little to the pool.
+
+## Error codes in queries are normalised
+The documents always write "E-" and three digits, but users may type "E404",
+"e-404" or "E 404". The query is normalised to "E-404" before embedding, BM25 and
+candidate matching. One pattern, applied to the query only.
+
+## Tokenizer
+Lowercase; letters and digits joined by "-" or "." stay one token ("e-404",
+"tl300-tg", "3.6"); "=" splits, so log lines ("code=E-404", "sensor=3") give the
+same tokens as the prose. "S3", "Sensor 3" and "sensor=3" all add "s3". No stop
+words: BM25's IDF already gives common words little weight. Units glued to
+numbers in logs ("358C") do not match "350 °C" in the manuals; dense search
+covers that.
+
+## Sensor IDs: no boost
+S3 occurs in 35 of the 102 chunks. A boost would push a third of the corpus up and
+push down chunks for codes that apply to any sensor (E-101, E-102, no sensor IDs).
+Sensor IDs therefore act only through the shared BM25 token. Revisit in Step 5 if
+the evaluation shows a need.
+
+## Query instruction
+qwen3-embedding is trained with an instruction on the query side ("Instruct:
+...\nQuery:..."); documents are embedded without one. The instruction is an
+environment variable (EMBEDDING_QUERY_INSTRUCTION); empty turns it off. Whether
+the default stays on is decided by the Step 5 evaluation.
+

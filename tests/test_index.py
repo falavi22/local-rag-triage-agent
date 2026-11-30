@@ -242,6 +242,7 @@ def ollama_available(base_url: str) -> bool:
         return False
 
 
+@pytest.mark.integration
 @pytest.mark.skipif(not ollama_available(load_settings().ollama_base_url),
                     reason="Ollama not reachable at OLLAMA_BASE_URL")
 def test_index_with_ollama(tmp_path: Path) -> None:

@@ -92,17 +92,45 @@ comparison table is complete in one chunk; the E-405 row chunk contains
 
 ## Step 4 – Retrieval (app/rag/retrieve.py)
 - Dense search, then BM25 (rank_bm25) fused with Reciprocal Rank Fusion (k=60).
-- Tokenizer keeps "E-404" and "S3" as single tokens.
+  Candidates: dense top 20, BM25 top 20 and the chunks below; default top_k = 5.
+- Tokenizer keeps "E-404" and "S3" as single tokens (generally: letters and digits
+  joined by "-" or "." stay one token, e.g. "TL300-TG", "3.6"); it splits at "=",
+  so "code=E-404" in log lines gives "e-404".
 - Sensor IDs may only boost results, never act as a hard filter: some codes apply
   to any or all sensors (E-101, E-102) and have no sensor IDs in their metadata.
+  Implemented as a shared BM25 token only ("S3", "Sensor 3", "sensor=3" -> "s3"),
+  no extra boost.
 - Chunks containing an error code named in the query are always among the candidates.
-- Optional query instruction for qwen3-embedding (configurable).
+- Error codes in queries are normalised ("E404", "e-404", "E 404" -> "E-404") for
+  embedding, BM25 tokens and the forced candidates.
+- Optional query instruction for qwen3-embedding (EMBEDDING_QUERY_INSTRUCTION;
+  empty turns it off). Hybrid search can be switched off (dense only).
+- `exclude_types` lets later steps leave out chunk types (e.g. log).
+- Ollama integration tests carry the pytest marker "integration"; the fast suite
+  runs with `pytest -m "not integration"`.
 
 ## Step 5 – Answer generation and evaluation (app/rag/answer.py)
 - The LLM (OLLAMA_MODEL) answers only from retrieved chunks.
 - Sources (document, page, section) come from metadata.
 - "Not found" answer when the context lacks the information.
 - Evaluation set of 15–20 questions with expected document and page; hit@5 and MRR.
+- The evaluation compares four configurations on the same question set: dense
+  only, dense with query instruction, hybrid without instruction, hybrid with
+  instruction. The defaults for EMBEDDING_QUERY_INSTRUCTION and for hybrid search
+  are chosen from these results, and the numbers are recorded in REASONING.md.
+  Features that do not improve the results are switched off by default but stay
+  configurable.
+- Each question lists all required items as (document, section), not chunk IDs,
+  so the set stays valid if chunking changes. A required item may have an
+  optional must_contain field with one or two short exact strings (e.g. "E-404"),
+  used only where a section covers several entities (error-code or sensor
+  tables). The item counts as found only if a retrieved chunk from that section
+  contains them (case-insensitive substring check; no semantic matching, no LLM
+  judge).
+- Report Hit@1/3/5/10, Recall@1/3/5/10 and MRR from the same rankings.
+- Choose the default top_k mainly from Recall@K and the LLM context budget,
+  keeping in mind that some questions need two items (e.g. the E-404 row and
+  Troubleshooting 4.2). Record the numbers and the choice in REASONING.md.
 
 ## Step 6 – Triage
 - The error code is extracted from the incoming message (pattern E-\d{3}).

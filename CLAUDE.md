@@ -55,6 +55,16 @@ Suggestions go under "Open questions" in STATUS.md.
 ## When unsure
 Ask instead of guessing.
 
+## Design principles
+1. Before designing a step, inspect the actual data and report patterns,
+   exceptions and likely problems.
+2. Prefer general rules over rules tailored to the current documents when the
+   cost is small; when a rule depends on the current documents, state that
+   assumption in REASONING.md.
+3. Do not build for hypothetical cases that do not occur in the data; keep the
+   solution as simple as the data allows.
+4. Every exception found in the data gets a test.
+
 ## Workflow
 1. Read the context files.
 2. Propose a short plan for the current step and wait for approval.

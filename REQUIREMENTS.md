@@ -25,7 +25,7 @@ forwards critical problems with priority.
 | **Code quality** | | |
 | Pydantic validation for API input and output | ✅ request and response models in app/api.py | |
 | Type hints | ⚠️ only app/api.py and app/triage_agent.py | |
-| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | |
+| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval (app/rag/); answer, triage and API follow in Steps 5–7 |
 
 Legend: ✅ verified · ⚠️ partly · ❌ missing · blank = not checked yet
 

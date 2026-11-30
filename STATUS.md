@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 ## v1 (tag `v1`)
 - End to end: FastAPI `POST /query` and `/triage`, n8n workflow
@@ -18,7 +18,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 1 | Extraction | done |
 | 2 | Chunking | done |
 | 3 | Indexing | done |
-| 4 | Retrieval | open |
+| 4 | Retrieval | done |
 | 5 | Answer generation and evaluation | open |
 | 6 | Triage | open |
 | 7 | Integration (API, n8n), removal of old RAG modules | open |
@@ -58,6 +58,25 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   127.0.0.1:11434; compose.yaml unchanged. The rag-index service still runs the
   old indexer until Step 7.
 
+### Step 4 – Retrieval
+- app/rag/retrieve.py: `Retriever` (dense + BM25, RRF k=60, pool of dense top 20,
+  BM25 top 20 and all chunks with a query error code), `RetrievedChunk` with
+  score, dense rank and BM25 rank; `tokenize`, `normalize_codes`, `format_query`;
+  script `python -m app.rag.retrieve "query" [--top-k 5] [--dense-only]`.
+- app/rag/config.py: EMBEDDING_QUERY_INSTRUCTION (default task description, empty
+  turns it off); added to .env.example.
+- Data check before design: every error code occurs in 10–19 chunks; S3 in 35 of
+  102 chunks (so no sensor boost); log lines use "key=value"; document IDs such
+  as TL300-TG are hyphenated.
+- tests/test_retrieve.py: 27 unit tests (fake embedder) and 9 integration tests
+  with Ollama (expected chunk in the top 5). tests/conftest.py registers the
+  marker "integration"; the Step 3 Ollama test carries it too.
+- Full suite with Ollama: 142 passed. Fast suite (`-m "not integration"`): 132
+  passed.
+- Finding: for the bare query "E-102" the dedicated Troubleshooting section 3.2
+  ranks only 8th (dense rank 26); the E-102 overview row is in the top 5. With a
+  realistic message ("Sensor not responding, E-102 timeout ...") 3.2 ranks 2nd.
+
 ## Open questions
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
@@ -73,3 +92,16 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   context is silently truncated.
 - Step 5: qwen3:1.7b has a thinking mode; check whether to disable it for faster
   answers.
+- Step 8: review CLAUDE.md before delivery. Remove outdated pitfalls (e.g. the
+  old RAG modules after Step 7), merge duplicates, and keep it short.
+- Step 5: log chunks contain error codes (12 log chunks), so they are forced
+  candidates for code queries. Decide with the evaluation whether to pass
+  `exclude_types=["log"]` or down-rank them for solution queries.
+- Step 5: bare-code queries ("E-102") rank the dedicated troubleshooting section
+  low in dense search (rank 26). Include such queries in the evaluation set.
+- Step 5: hybrid search is switched with the `hybrid` parameter of `Retriever`
+  (script: --dense-only), not an environment variable. If the evaluation keeps it
+  configurable, decide whether it needs an environment variable.
+- Step 6: read the priority for a code directly from the Error Code Reference row
+  via metadata (error_codes, source, chunk_type table_row) instead of relying on
+  its retrieval rank.
