@@ -63,3 +63,67 @@ each table to the section it belongs to.
 
 ## Footer detection independent of the page count
 "Page <n> of <m>" is matched for any numbers, so documents of other lengths work.
+
+## Chunking: measured chunk sizes
+Estimated tokens = characters / 4 (no tokenizer dependency), context header
+included. Section chunks: median 106, largest 387 (Error Code Reference 5.2, a
+table with four long rows). Table-row chunks: median 58, largest 161. Log chunks:
+median 29, largest 71. No section reaches the 400-token safety limit, so no
+section is split with the current documents; the split is covered by a unit test.
+
+## Chunking: section titles cut at the first ". "
+Subsection headings start a paragraph ("1.1 Scope. This reference ..."). Cutting
+at the first ". " gives the title without changing Step 1. All detected titles
+are printed by the chunking script for review; all 76 are correct.
+
+## Chunking: context header with parent section
+"Error Code Reference > 5 Error definitions > 5.2 ..." gives the embedding the
+topic of the parent section; subsection titles alone ("5.1 Sensor overview") are
+often too short to be distinctive.
+
+## Chunking: sensor IDs from all notations
+The documents write S3, the logs "sensor=3" and the support messages "Sensor 3".
+All are stored as S3, so a message such as "Error E-404 at sensor 3" can be
+matched to the documentation. Ranges ("S1 to S3") are not expanded.
+
+## Chunking: log chunks
+Each log line and support message is its own chunk with chunk type "log". They
+are examples, not instructions; the type allows Steps 4 and 5 to down-rank them
+for solution queries.
+
+## Revision metadata for the system only
+Revision and revision date are parsed from the front matter of each document and
+stored on every chunk. They allow checking which document version an index was
+built from. Citations shown to the user stay file, page and section. A document
+without a revision line gets empty fields instead of failing.
+
+## No overlap between chunks
+Splits happen only at natural boundaries: sections, paragraphs and steps,
+sentences, table rows. No sentence or row is cut, and every part carries the full
+context header and the section heading, so a part is understandable on its own.
+Overlap would only duplicate text in the index and in the LLM context.
+
+## Oversized units
+A paragraph that does not fit is split at sentence boundaries; a table that does
+not fit is split by rows, with the header row repeated so every value keeps its
+column name. A single sentence or row that is still larger than the limit stays
+whole: cutting it would separate a condition from its value or an action from its
+limit. Such chunks are listed by the chunking script and logged as a warning; they
+do not fail the tests. The current documents have none.
+
+## Token estimate: characters / 4
+The 400-token limit serves retrieval precision (one topic per chunk); it is not a
+model limit. A real tokenizer would add a dependency and tie chunking to one
+embedding model, while the model name is configurable. Technical text (numbers,
+units, codes) may have somewhat more tokens than estimated, which is acceptable
+for a soft limit.
+
+## Model choice
+Both models run locally through Ollama: no cloud API, no torch in the Docker image.
+Both names are environment variables.
+- Embeddings: qwen3-embedding:0.6b. Small, runs on normal hardware, good retrieval
+  quality for its size, and a long context, so chunks are never truncated.
+  Rejected: sentence-transformers (adds torch, several GB).
+- LLM: qwen3:1.7b. Its job is narrow: write the answer from the retrieved text.
+  Sources, priority and the "not found" decision do not depend on the LLM, which
+  compensates for the weaker instruction following of a small model.

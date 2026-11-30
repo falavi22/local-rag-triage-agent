@@ -51,18 +51,33 @@ Acceptance (tests/test_extract.py):
   the numbering pattern ^\d+(\.\d+)*\s at the start of a line, confirmed by
   typography relative to the body text of the document (larger or bold), not by
   fixed font sizes. Numbered procedure steps ("1. ...") are not headings.
-- Sections above ~400 tokens are split at steps or paragraphs; the heading is
-  repeated. This is a safety limit; the actual chunk size distribution (largest
+  The section title ends at the first ". " ("1.1 Scope. This ..." -> "Scope").
+  A heading that only introduces its subsections gets no chunk of its own.
+- Front matter (title block, revision line, "Synthetic documentation" box) is not
+  chunked; the document title is stored as metadata.
+- Sections above ~400 tokens (context header included) are split at steps or
+  paragraphs; the heading is repeated. A paragraph that is too long on its own is
+  split at sentence boundaries; a table that is too long is split by rows, with the
+  header row repeated in every part. A single sentence or row is never cut; if it
+  exceeds the limit on its own, it stays whole and is reported (script output and
+  a logging warning). No overlap between chunks. This is a safety limit; the actual chunk size distribution (largest
   chunk, median) is measured and recorded in REASONING.md.
 - Tables are rendered as Markdown inside their section chunk. Entity tables (first
   column contains IDs such as E-\d{3} or S\d, any number of rows) additionally get
   one chunk per row with column names, e.g.
   "Code: E-405 | Triggering condition: ... | Priority: Critical".
-- Each log line and support message in "Example support logs" is a separate chunk.
-- Embedded text starts with a context header, e.g.
-  "Error Code Reference > 5.2 Temperature and cooling errors".
+- Each log line and support message in "Example support logs" is a separate chunk
+  (chunk type log); the section gets no additional section chunk.
+- Embedded text starts with a context header including the parent section, e.g.
+  "Error Code Reference > 5 Error definitions > 5.2 Temperature and cooling errors".
 - Metadata: source file, document title, section number, section title, page,
-  chunk type (section / table_row / log), error codes, sensor IDs.
+  chunk type (section / table_row / log), error codes, sensor IDs ("S3",
+  "sensor=3" and "Sensor 3" all give S3), revision and revision date (parsed from
+  the front matter line "Revision 3.2, 2026-10-12"; empty if missing; system use
+  only, citations stay file, page and section).
+- Chunk IDs are deterministic: "<source>:<section number>:<chunk type>:<index>".
+- The script `python -m app.rag.chunking [documents_dir]` prints all chunks, all
+  detected section titles per document and the chunk size distribution.
 
 Acceptance: the restart-limit table is in the chunk of Troubleshooting 4.2; the
 comparison table is complete in one chunk; the E-405 row chunk contains
@@ -78,6 +93,8 @@ comparison table is complete in one chunk; the E-405 row chunk contains
 ## Step 4 – Retrieval (app/rag/retrieve.py)
 - Dense search, then BM25 (rank_bm25) fused with Reciprocal Rank Fusion (k=60).
 - Tokenizer keeps "E-404" and "S3" as single tokens.
+- Sensor IDs may only boost results, never act as a hard filter: some codes apply
+  to any or all sensors (E-101, E-102) and have no sensor IDs in their metadata.
 - Chunks containing an error code named in the query are always among the candidates.
 - Optional query instruction for qwen3-embedding (configurable).
 

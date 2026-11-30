@@ -16,7 +16,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | Step | Content | State |
 |---|---|---|
 | 1 | Extraction | done |
-| 2 | Chunking | open |
+| 2 | Chunking | done |
 | 3 | Indexing | open |
 | 4 | Retrieval | open |
 | 5 | Answer generation and evaluation | open |
@@ -34,7 +34,19 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   count and the output of page.find_tables().
 - Dev setup: .venv with requirements-dev.txt (requirements.txt + pytest).
 
+### Step 2 – Chunking
+- app/rag/chunking.py: `Chunk`; `chunk_document`, `chunk_documents`,
+  `section_titles`; script `python -m app.rag.chunking [documents_dir]`.
+- 102 chunks: 60 section, 30 table_row, 12 log (9 log lines, 3 support messages).
+- Oversized paragraphs are split at sentence boundaries, oversized tables by rows
+  (header row repeated); a single sentence or row is never cut, only reported.
+  None is oversized in the current documents.
+- tests/test_chunking.py: 42 tests, all pass. Full suite: 87 passed.
+
 ## Open questions
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
   To be resolved in Step 7.
+- Step 5: check the context window Ollama uses for the LLM (num_ctx). Retrieved
+  chunks plus prompt (about 2,500 tokens for 5 chunks) must fit, otherwise the
+  context is silently truncated.
