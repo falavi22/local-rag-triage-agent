@@ -127,3 +127,29 @@ Both names are environment variables.
 - LLM: qwen3:1.7b. Its job is narrow: write the answer from the retrieved text.
   Sources, priority and the "not found" decision do not depend on the LLM, which
   compensates for the weaker instruction following of a small model.
+
+## Configuration in one module
+app/rag/config.py reads EMBEDDING_MODEL, OLLAMA_BASE_URL, DOCUMENTS_DIR and
+CHROMA_DIR at call time. It is the only place with defaults; they match
+.env.example and the Compose service names, so other modules contain no model
+names, URLs or paths.
+
+## Collection per embedding model
+The collection name contains the model name (chunks_qwen3-embedding_0.6b).
+Vectors of different models are not comparable; a model change therefore builds
+a new collection instead of mixing vectors. It also keeps the v1 collection
+(technical_documents) untouched until Step 7.
+
+## Normalised vectors and cosine distance
+Vectors are L2-normalised before storage and the collection uses cosine distance,
+so scores do not depend on vector length and stay comparable between queries.
+
+## Rebuild: embed first, then replace
+All embeddings are computed before the old collection is deleted. If Ollama is
+unreachable or fails halfway, the previous index stays usable. The full rebuild
+takes under a minute for 102 chunks, so incremental updates are not needed.
+
+## No embedding function in ChromaDB
+Vectors always come from Ollama; the collection has no embedding function, so
+ChromaDB never downloads or runs its own default model. ChromaDB telemetry is
+switched off, so nothing leaves the machine.

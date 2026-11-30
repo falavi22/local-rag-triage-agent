@@ -19,7 +19,7 @@ forwards critical problems with priority.
 | **Configuration and deployment** | | |
 | `docker compose up` starts the complete system | | |
 | LLM model name configurable via environment variable | ✅ `OLLAMA_MODEL` (app/rag_answer.py, compose.yaml) | |
-| Embedding model name configurable via environment variable | ❌ hard-coded in app/index_documents.py and compose.yaml | |
+| Embedding model name configurable via environment variable | ❌ hard-coded in app/index_documents.py and compose.yaml | ⚠️ `EMBEDDING_MODEL` in app/rag/config.py (verified with Ollama); compose.yaml still pulls a fixed model (Step 7/8) |
 | **Documentation** | | |
 | README: setup and reasons for the main choices (chunking, vector database, model) | ❌ title only | |
 | **Code quality** | | |

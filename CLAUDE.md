@@ -64,3 +64,7 @@ Ask instead of guessing.
 5. Update STATUS.md and REASONING.md; mark verified items in the Rebuild column
    of REQUIREMENTS.md.
 6. After approval, commit the step.
+
+Whenever something is deferred to a later step, record it immediately as an
+explicit item under "Open questions" in STATUS.md, with the step number it
+belongs to.
