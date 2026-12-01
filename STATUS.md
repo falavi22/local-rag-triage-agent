@@ -169,3 +169,19 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 8: the README states the review method honestly (REASONING.md, "Manual
   answer review"): LLM-assisted, by models of other families, spot-checked by
   the user.
+- Review analysis (Step 5): most failures are in generation, not retrieval
+  (q01, q02, q05, q15: the right section was retrieved, but the LLM dropped or
+  distorted steps). A larger model is not available on this server. For Step 6:
+  1. Step 6: when the error code is known, the answer includes the full
+     procedure steps of the code-named section verbatim, with source; the LLM
+     only writes a short summary.
+  2. Step 6: the code comes from the message; if there is none, from a retrieved
+     quick-reference row (symptom to code) or from a Python threshold check
+     against the sensor table.
+  3. Step 6: if no code is found, documented_priority is "unknown", not
+     "critical" (REASONING.md, "Unknown error codes"). Step 7: the n8n workflow
+     routes "unknown" to a separate manual-review branch, labelled
+     "unclassified", that notifies a person immediately. This third route is a
+     deliberate addition to the task's routine/critical decision.
+  4. Step 6: after Step 6, rerun the same 23-question evaluation and report the
+     results before and after.
