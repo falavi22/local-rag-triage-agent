@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## v1 (tag `v1`)
 - End to end: FastAPI `POST /query` and `/triage`, n8n workflow
@@ -19,7 +19,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 2 | Chunking | done |
 | 3 | Indexing | done |
 | 4 | Retrieval | done |
-| 5 | Answer generation and evaluation | in progress |
+| 5 | Answer generation and evaluation | done |
 | 6 | Triage | open |
 | 7 | Integration (API, n8n), removal of old RAG modules | open |
 | 8 | Tests, README, `docker compose up` | open |
@@ -77,7 +77,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   ranks only 8th (dense rank 26); the E-102 overview row is in the top 5. With a
   realistic message ("Sensor not responding, E-102 timeout ...") 3.2 ranks 2nd.
 
-### Step 5 – Answer generation and evaluation (in progress)
+### Step 5 – Answer generation and evaluation
 - app/rag/answer.py: `answer_question` (Ollama /api/chat, JSON schema, think off,
   temperature 0, num_ctx 8192); citations from the metadata of the excerpts the
   LLM cites; "not found" by fixed rules (nothing retrieved, unknown error code)
@@ -96,7 +96,11 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   answerable answered 18/19 (q23 "not found", known limitation); key facts
   missing in 6/19 (q02, q05, q14, q21, q22, q23); numbers with units: 33
   supported by the cited excerpts, 3 taken from the question, 0 unsupported.
-- Manual review of eval/review.md pending (by the user).
+- Manual review of eval/review.md (method in REASONING.md, notes in
+  eval/review_notes.md), summary in eval/results.md: correct 19 yes / 2 partial /
+  2 no, complete 15 / 6 / 2, faithful 15 / 7 / 1 (of 23). Wrong: q21 (dangerous
+  comparison) and q22 (Routine error called urgent). Five error patterns are
+  recorded under "Open questions".
 - Tests: 228 passed with Ollama (212 fast, 16 integration).
 
 ## Open questions
@@ -119,22 +123,22 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 6: read the priority for a code directly from the Error Code Reference row
   via metadata (error_codes, source, chunk_type table_row) instead of relying on
   its retrieval rank.
-- Step 5: top_k is 9 for now (automatic metrics; q01 correct only at 9).
-  Revisit after the manual review of eval/review.md: q20 lost the key fact
-  "reference measurement" at 9.
+- Step 8: top_k stays 9. The manual review found no error caused by 9 excerpts
+  (q20 correct and complete at 9 in the reviewed run); the open problems are the
+  patterns below. Re-check with the held-out set.
 - Step 6: threshold checks are done in Python, never by the LLM: compare value,
   unit and duration from the message against the sensor table (warning
   threshold, critical limit, duration). If the message gives no duration, the
   answer states the condition (e.g. "critical if it lasts more than 10 s") and
   recommends the safe action. Found in Step 5: for "8 mm/s for about 20 seconds"
   (q21) the LLM said 8 mm/s is below 7.1 mm/s and that the belt may keep running.
-- Step 5: answers are not fully reproducible. At temperature 0 the same
+- Step 8: answers are not fully reproducible. At temperature 0 the same
   question with the same excerpts gave different answers inside the evaluation
   run and in separate calls (q20: "reference measurement" present in one, missing
   in the other); three separate calls were identical. The output seems to
   depend on the requests Ollama processed before (cause not verified). A fixed
   seed is now set in the Ollama options (LLM_SEED in app/rag/answer.py); whether
-  it removes the variation is not verified.
+  it removes the variation is not verified; the two Step 8 runs check it.
 - Step 8: the final evaluation runs twice and both results are reported (answers
   vary between runs, see the Step 5 item above).
 - Step 6: the required handling for a priority (e.g. "within 24 hours" for
@@ -145,3 +149,23 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   answer after re-indexing.
 - Possible next step (out of scope for this rebuild): a general mechanism that
   extracts rules (thresholds, deadlines, required handling) from all documents.
+- Error patterns from the Step 5 manual review (eval/review_notes.md):
+  1. Step 6: number comparison by the LLM is unreliable (q21). Fix: threshold
+     checks in Python (item above).
+  2. Step 6: priority handling is stated inconsistently (q22: a Routine error
+     called urgent). Fix: handling time read from the priority table by code
+     (item above).
+  3. Step 6: citations are incomplete; answers use excerpts they do not cite
+     (q14, q15, q20). Candidates: cite every excerpt that supports a sentence,
+     or cite all passed excerpts. Decide before the API response in Step 7.
+  4. Step 6: safety steps at the start of procedures are often dropped (q01
+     lockout/tagout before checking relays, q02, q05). Candidate: a prompt
+     instruction to always include safety precautions and "do not" steps from
+     the procedure.
+  5. Step 6: small distortions of conditional instructions (q05: sensor replaced
+     when the current is out of range; q15: reporting presented as a condition
+     for restoring power). No fix yet; check whether the changes for 3 and 4
+     reduce them, and measure on the held-out set in Step 8.
+- Step 8: the README states the review method honestly (REASONING.md, "Manual
+  answer review"): LLM-assisted, by models of other families, spot-checked by
+  the user.

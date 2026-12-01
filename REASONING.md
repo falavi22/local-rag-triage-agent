@@ -329,3 +329,26 @@ symptom-to-code mapping. The rule from Step 2 stays.
 excerpts. The expected answer is that the documents give no period and refer
 warranty questions to the service administration. "Not found" is incomplete
 but safe: it states nothing false.
+
+## Manual answer review: method
+The review of eval/review.md (top_k 9, seed 42) is LLM-assisted, not a fully
+manual review. The ratings (correct, complete, faithful) were made with a
+stronger model from a different model family (Claude), not the answering model
+(qwen3:1.7b). The user checked q01, q20, q21 and q22 personally and found an
+additional missing safety step in q01 (lockout/tagout before checking relays).
+A second, independent LLM review (ChatGPT) flagged the same problem questions
+(q01, q02, q05, q20, q21, q22, q23) with slightly stricter ratings: fully
+correct in all three columns for 10 of 23 answers instead of 12 of 23. Both
+reviews lead to the same conclusions. The ratings of the first review are in
+eval/review.md, the reasons and patterns in eval/review_notes.md, the counts in
+eval/results.md. The README states this method (Step 8).
+
+## Step 5 review results
+Of 23 answers: correct 19 yes, 2 partial, 2 no; complete 15 / 6 / 2; faithful
+15 / 7 / 1. The two wrong answers need deterministic logic, not a better
+prompt: q21 compares 8 mm/s with 7.1 mm/s the wrong way and allows the belt to
+keep running (dangerous); q22 calls a Routine error urgent. Both are assigned
+to Step 6 (thresholds in Python, handling time from the priority table). The
+other findings (uncited excerpts, dropped safety steps, distorted conditional
+instructions) are listed in STATUS.md. top_k stays 9: no reviewed error is
+caused by the number of excerpts.
