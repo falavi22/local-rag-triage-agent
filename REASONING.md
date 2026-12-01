@@ -125,8 +125,13 @@ Both names are environment variables.
   quality for its size, and a long context, so chunks are never truncated.
   Rejected: sentence-transformers (adds torch, several GB).
 - LLM: qwen3:1.7b. Its job is narrow: write the answer from the retrieved text.
-  Sources, priority and the "not found" decision do not depend on the LLM, which
-  compensates for the weaker instruction following of a small model.
+  Citations and priority do not depend on the LLM, which compensates for the
+  weaker instruction following of a small model. Correction (Step 5): the
+  "not found" decision is only partly independent of the LLM. Clear cases are
+  fixed rules (nothing retrieved, error code not in the documents); for the rest
+  the LLM's found=false decides, because retrieval scores of answerable and
+  unanswerable questions overlap (see "Not found"). Both directions are measured
+  on the frozen set.
 
 ## Configuration in one module
 app/rag/config.py reads EMBEDDING_MODEL, OLLAMA_BASE_URL, DOCUMENTS_DIR and
@@ -199,3 +204,128 @@ qwen3-embedding is trained with an instruction on the query side ("Instruct:
 environment variable (EMBEDDING_QUERY_INSTRUCTION); empty turns it off. Whether
 the default stays on is decided by the Step 5 evaluation.
 
+
+## Frozen evaluation set
+The 23 questions in eval/questions.json (19 answerable, 4 not answerable) were
+approved on 2026-11-30 and are frozen. After seeing results we fix the system,
+not the questions; otherwise the set would gradually adapt to the system and the
+numbers would no longer measure anything. Required items are (document, section)
+pairs, not chunk IDs, so the set stays valid if chunking changes. must_contain
+(case-insensitive substring) is used only where a section covers several
+entities; "any of" lists alternative sections for facts stated in several places.
+One-time extension (2026-11-30, before any answer was generated): every
+answerable question got a key_facts field with one to three exact values from
+the approved source texts (e.g. "30 %", "230 °C", "502"). Questions
+and required items are unchanged. The set is frozen again.
+
+## Step 5 retrieval evaluation and defaults
+19 answerable questions of the frozen set, top 10 per question.
+
+Four configurations (before the two fixes below):
+
+| Configuration | Hit@1 | Hit@5 | Hit@10 | Recall@1 | Recall@3 | Recall@5 | Recall@10 | MRR |
+|---|---|---|---|---|---|---|---|---|
+| dense | 0.47 | 0.79 | 0.79 | 0.42 | 0.58 | 0.71 | 0.71 | 0.587 |
+| dense + instruction | 0.53 | 0.74 | 0.79 | 0.47 | 0.55 | 0.66 | 0.71 | 0.609 |
+| hybrid | 0.58 | 0.79 | 0.89 | 0.50 | 0.63 | 0.71 | 0.84 | 0.676 |
+| hybrid + instruction | 0.53 | 0.74 | 0.84 | 0.47 | 0.63 | 0.66 | 0.82 | 0.630 |
+
+- Hybrid search is better than dense on every metric: on by default, no
+  environment variable (only the `hybrid` parameter of `Retriever`).
+- The query instruction did not help (slightly worse with dense and hybrid). It
+  is off by default (EMBEDDING_QUERY_INSTRUCTION empty) and stays configurable;
+  the tested text is kept in config.py.
+
+Weak point: error messages and log lines (q01–q04) ranked the troubleshooting
+procedure low or outside the top 10. Log-line queries match the 12 example log
+chunks (same form: timestamp, key=value), and these push out the procedure
+sections. Two fixes, measured with hybrid search without instruction:
+
+| Variant | Hit@5 | Recall@5 | Recall@10 | MRR |
+|---|---|---|---|---|
+| unchanged | 0.79 | 0.71 | 0.84 | 0.676 |
+| log chunks left out | 0.84 | 0.76 | 0.92 | 0.727 |
+| code-named sections first | 0.89 | 0.84 | 0.97 | 0.709 |
+| both (default) | 0.95 | 0.89 | 0.97 | 0.753 |
+
+- Log chunks are left out of answer retrieval (`ANSWER_EXCLUDE_TYPES`). They are
+  examples, not procedures; they stay in the index.
+- Code-named sections first: if the query names an error code, chunks of
+  sections whose title names that code come first. Assumption about the
+  documents: each procedure is a section headed by its code ("4.3 E-405 (...)").
+  The rule uses only the title metadata, no section numbers or file names.
+- Still missed in the top 5: q22 ("calibration date expired, urgent?"; the
+  routine-handling section is not in the top 10 because the question names no
+  code) and q23 (warranty, rank 9). q01 needs two items (ranks 4 and 6).
+
+## Context window and thinking mode
+Ollama loads qwen3:1.7b with a context of 4096 tokens unless num_ctx is set.
+Measured prompt sizes (Ollama's own token count): 573 tokens with 5 chunks, 1165
+with 10; the characters ÷ 4 estimate is about 1.35 times too low for this text.
+num_ctx is set explicitly to 8192 (OLLAMA_NUM_CTX), so the limit does not depend
+on Ollama's default and leaves room for prompt and answer. Thinking mode
+produced 4–6 times more output tokens (about 29 s instead of 11 s for 10 chunks)
+and is switched off (`think: false`), as in v1.
+Sampling uses temperature 0 and a fixed seed (42). Answers still varied between
+runs in Step 5 (STATUS.md); the final evaluation therefore runs twice.
+
+## Not found
+Retrieval scores do not separate answerable from unanswerable questions: the
+best cosine similarity was 0.53 for "E-102" (answerable) but 0.68 for
+"Error E-999 at sensor 3" (not answerable). Therefore:
+- Fixed rules: nothing retrieved, or the query names error codes and none of
+  them occurs in the documents (E-999). No LLM call.
+- Otherwise the LLM decides (found=false, or found without an answer text). An
+  unusable LLM reply also gives "not found", with a logged warning.
+Both directions are measured on the frozen set: unanswerable questions must
+give "not found", answerable ones must not.
+
+## Citations
+The LLM returns only excerpt numbers. The code drops invalid numbers and builds
+document, page and section from the metadata of the cited excerpts, without
+duplicates. If the LLM says found but cites no valid number, all excerpts are
+cited. There is no exact-quote verification (v1 had one): it is complex, and the
+citation text never comes from the LLM.
+
+## Answer evaluation without an LLM judge
+Automated semantic evaluation is out of scope: a small local model is not a
+reliable judge of its own kind of output. Automated checks are limited to exact
+rules: not found in both directions, key facts (exact values from the approved
+source texts) and numbers with units that are not in the cited excerpts.
+Spaces between number and unit, trailing zeros and unit spellings are
+normalised ("30%" = "30 %", "22 V" = "22.0 V", "15 minutes" = "15 min");
+comparison words and symbols are ignored, so answers containing them are
+flagged for a manual direction check. The manual review in eval/review.md
+(correct, complete, faithful: yes, no or partial) covers what the checks cannot.
+
+## Answer top_k = 9
+With the defaults above, Recall@6 is 0.92 and Recall@9 0.97; 9 chunks are about
+1,500 real tokens, far below num_ctx 8192. In the answer run, the task's example
+question (q01, "Error E-404 at sensor 3: temperature exceeded") was correct only
+with 9 excerpts: with 6, the procedure step (power to 30 %, zone B) was missing
+and the answer took the E-405 reaction from a neighbouring excerpt. Key facts
+were missing in 9 of 19 answers with 6 excerpts and in 7 of 19 with 9; in the
+following run at 9, in 6 of 19. One question (q20) lost a key fact with 9 in
+the first run but not in the second, so part of the difference is run-to-run
+variation (STATUS.md, open question). The choice is revisited after the manual
+review.
+
+The two Step 4 integration checks for the E-404 overview row now look at the
+answer's top 9 instead of the top 5. Code-named sections first puts the four
+chunks of Troubleshooting 4.2 and Error Code Reference 5.3 at ranks 1–5, so the
+row is at rank 6; the answer sees 9 chunks. The alternative of pinning only the
+best chunk of each code-named section was measured and is worse: Recall@9 0.95
+instead of 0.97, and q01 loses the procedure chunk.
+
+## Row chunks only for tables with IDs in the first column (measured)
+Making row chunks for every table with an ID in any column would add 9 row
+chunks (the Troubleshooting quick reference). Measured on the frozen set:
+Recall@5 0.84 instead of 0.89, Recall@9 unchanged (0.97), and no help for q22,
+whose missing item is the routine handling (Troubleshooting 6.2), not the
+symptom-to-code mapping. The rule from Step 2 stays.
+
+## Known limitation: warranty question (q23)
+"What is the warranty period of the furnace?" gives "not found" with 6 and 9
+excerpts. The expected answer is that the documents give no period and refer
+warranty questions to the service administration. "Not found" is incomplete
+but safe: it states nothing false.

@@ -19,7 +19,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 2 | Chunking | done |
 | 3 | Indexing | done |
 | 4 | Retrieval | done |
-| 5 | Answer generation and evaluation | open |
+| 5 | Answer generation and evaluation | in progress |
 | 6 | Triage | open |
 | 7 | Integration (API, n8n), removal of old RAG modules | open |
 | 8 | Tests, README, `docker compose up` | open |
@@ -77,6 +77,28 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   ranks only 8th (dense rank 26); the E-102 overview row is in the top 5. With a
   realistic message ("Sensor not responding, E-102 timeout ...") 3.2 ranks 2nd.
 
+### Step 5 – Answer generation and evaluation (in progress)
+- app/rag/answer.py: `answer_question` (Ollama /api/chat, JSON schema, think off,
+  temperature 0, num_ctx 8192); citations from the metadata of the excerpts the
+  LLM cites; "not found" by fixed rules (nothing retrieved, unknown error code)
+  or the LLM's found=false; log chunks excluded. Script `python -m app.rag.answer`.
+- app/rag/evaluate.py, app/rag/review.py: retrieval metrics (Hit/Recall@1/3/5/10,
+  MRR) for four configurations; answer run with key facts, number check,
+  direction flag and eval/review.md for the manual review; `summary` writes
+  eval/results.md.
+- eval/questions.json: frozen set of 23 questions (19 answerable, 4 not
+  answerable) with required items and key facts.
+- Defaults from the evaluation: hybrid on, query instruction off, log chunks
+  excluded, code-named sections first, top_k 9 (REASONING.md).
+- First answer run (top_k 6, comparison 9): key facts missing in 9/19 at 6 and
+  7/19 at 9; q01 correct only at 9.
+- Answer run at top_k 9 (5 min), in eval/review.md: not found 4/4 correct;
+  answerable answered 18/19 (q23 "not found", known limitation); key facts
+  missing in 6/19 (q02, q05, q14, q21, q22, q23); numbers with units: 33
+  supported by the cited excerpts, 3 taken from the question, 0 unsupported.
+- Manual review of eval/review.md pending (by the user).
+- Tests: 228 passed with Ollama (212 fast, 16 integration).
+
 ## Open questions
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
@@ -87,21 +109,39 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 7: the rag-index service in compose.yaml still runs the old indexer
   (app.index_documents). It must run app.rag.index with the new environment
   variables (EMBEDDING_MODEL, OLLAMA_BASE_URL, DOCUMENTS_DIR, CHROMA_DIR).
-- Step 5: check the context window Ollama uses for the LLM (num_ctx). Retrieved
-  chunks plus prompt (about 2,500 tokens for 5 chunks) must fit, otherwise the
-  context is silently truncated.
-- Step 5: qwen3:1.7b has a thinking mode; check whether to disable it for faster
-  answers.
+- Step 8: held-out evaluation set. A fresh agent session that reads only the
+  three PDFs writes 8 to 10 questions for randomly selected sections (fixed
+  seed), with required items in the same format as eval/questions.json. The
+  system is evaluated on it without tuning, to check that the Step 5 choices
+  were not fitted to the frozen set.
 - Step 8: review CLAUDE.md before delivery. Remove outdated pitfalls (e.g. the
   old RAG modules after Step 7), merge duplicates, and keep it short.
-- Step 5: log chunks contain error codes (12 log chunks), so they are forced
-  candidates for code queries. Decide with the evaluation whether to pass
-  `exclude_types=["log"]` or down-rank them for solution queries.
-- Step 5: bare-code queries ("E-102") rank the dedicated troubleshooting section
-  low in dense search (rank 26). Include such queries in the evaluation set.
-- Step 5: hybrid search is switched with the `hybrid` parameter of `Retriever`
-  (script: --dense-only), not an environment variable. If the evaluation keeps it
-  configurable, decide whether it needs an environment variable.
 - Step 6: read the priority for a code directly from the Error Code Reference row
   via metadata (error_codes, source, chunk_type table_row) instead of relying on
   its retrieval rank.
+- Step 5: top_k is 9 for now (automatic metrics; q01 correct only at 9).
+  Revisit after the manual review of eval/review.md: q20 lost the key fact
+  "reference measurement" at 9.
+- Step 6: threshold checks are done in Python, never by the LLM: compare value,
+  unit and duration from the message against the sensor table (warning
+  threshold, critical limit, duration). If the message gives no duration, the
+  answer states the condition (e.g. "critical if it lasts more than 10 s") and
+  recommends the safe action. Found in Step 5: for "8 mm/s for about 20 seconds"
+  (q21) the LLM said 8 mm/s is below 7.1 mm/s and that the belt may keep running.
+- Step 5: answers are not fully reproducible. At temperature 0 the same
+  question with the same excerpts gave different answers inside the evaluation
+  run and in separate calls (q20: "reference measurement" present in one, missing
+  in the other); three separate calls were identical. The output seems to
+  depend on the requests Ollama processed before (cause not verified). A fixed
+  seed is now set in the Ollama options (LLM_SEED in app/rag/answer.py); whether
+  it removes the variation is not verified.
+- Step 8: the final evaluation runs twice and both results are reported (answers
+  vary between runs, see the Step 5 item above).
+- Step 6: the required handling for a priority (e.g. "within 24 hours" for
+  Routine, "within 15 minutes" for Critical) is read at index time from the
+  Error Code Reference priority table (columns Priority / Required handling)
+  and stored with its source (document, page, section). The triage uses this
+  stored value, never a hard-coded number, so a changed document changes the
+  answer after re-indexing.
+- Possible next step (out of scope for this rebuild): a general mechanism that
+  extracts rules (thresholds, deadlines, required handling) from all documents.

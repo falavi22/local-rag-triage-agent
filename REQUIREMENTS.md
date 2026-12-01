@@ -11,8 +11,8 @@ forwards critical problems with priority.
 |---|---|---|
 | **Functionality** | | |
 | RAG pipeline in Python: 2–3 sample documents, chunking, vector database (ChromaDB), local LLM via Ollama | ✅ 3 PDFs, fixed-size chunks (900/150), ChromaDB, Ollama chat | |
-| Every answer cites its sources (document, page, section) | ⚠️ document and page only, no section (`Source` in app/api.py) | |
-| Clear "not found" answer when the documents do not contain the information | ✅ "Not found in the provided documentation." (`cited_answer`) | |
+| Every answer cites its sources (document, page, section) | ⚠️ document and page only, no section (`Source` in app/api.py) | ⚠️ document, page and section from chunk metadata (app/rag/answer.py, tested); API response follows in Step 7 |
+| Clear "not found" answer when the documents do not contain the information | ✅ "Not found in the provided documentation." (`cited_answer`) | ⚠️ fixed rules plus the LLM (app/rag/answer.py); frozen set: 4/4 unanswerable questions "not found", 18/19 answerable answered (q23 known limitation); API in Step 7 |
 | FastAPI service with `POST /query` returning the proposed solution and the sources | ✅ `answer` and `sources`; also `POST /triage` | |
 | n8n workflow: a simulated incoming message (e.g. "Error E-404 at sensor 3: temperature exceeded") calls `/query`, is classified as routine or critical, and produces a structured result (webhook payload or email draft) | ⚠️ webhook calls `/triage`, not `/query`; classification happens in the API, n8n routes on `priority` and returns a webhook payload | |
 | Critical problems are forwarded with priority | ✅ `forward_payload` with priority "high", recipient and deadline; routing `urgent_escalation` | |
@@ -25,7 +25,7 @@ forwards critical problems with priority.
 | **Code quality** | | |
 | Pydantic validation for API input and output | ✅ request and response models in app/api.py | |
 | Type hints | ⚠️ only app/api.py and app/triage_agent.py | |
-| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval (app/rag/); answer, triage and API follow in Steps 5–7 |
+| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval, answers, evaluation (app/rag/); triage and API follow in Steps 6–7 |
 
 Legend: ✅ verified · ⚠️ partly · ❌ missing · blank = not checked yet
 

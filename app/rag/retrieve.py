@@ -11,6 +11,8 @@
   normalised to "E-404" before embedding, tokenizing and matching.
 - Sensor IDs only act through the shared BM25 token; there is no filter and no
   extra boost.
+- If the query names an error code, chunks of sections whose title names that
+  code come first (e.g. Troubleshooting "4.3 E-405 (...)").
 
 Run as a script:
     python -m app.rag.retrieve "Error E-404 at sensor 3" [--top-k 5] [--dense-only]
@@ -79,6 +81,19 @@ def rrf_score(rank_lists: Iterable[int | None], k: int = RRF_K) -> float:
     return sum(1.0 / (k + rank) for rank in rank_lists if rank is not None)
 
 
+def code_sections_first(order: list[int], metadatas: list[dict], codes: list[str]) -> list[int]:
+    """Chunks of sections whose title names a queried code first; order kept otherwise.
+
+    The procedures are headed by their code ("4.3 E-405 (...)"); without this,
+    log-like queries rank example logs and table rows above the procedure.
+    """
+    if not codes:
+        return order
+    named = [i for i in order if any(code in metadatas[i]["section_title"] for code in codes)]
+    named_set = set(named)
+    return named + [i for i in order if i not in named_set]
+
+
 class Retriever:
     """Loads all chunks of a collection once and answers queries."""
 
@@ -97,6 +112,11 @@ class Retriever:
         self.texts: list[str] = data["documents"]
         self.metadatas: list[dict] = data["metadatas"]
         self.vectors = np.asarray(data["embeddings"], dtype=float)
+        # Every error code that occurs in the documents (for "not found" rules).
+        self.known_codes: set[str] = {
+            code for metadata in self.metadatas
+            for code in metadata["error_codes"].split(",") if code
+        }
         self.bm25 = BM25Okapi([tokenize(text) for text in self.texts])
         self.embed_batch = embed_batch
         self.query_instruction = query_instruction
@@ -133,6 +153,7 @@ class Retriever:
 
         excluded = set(exclude_types)
         order = sorted(scores, key=lambda i: (-scores[i], self.ids[i]))
+        order = code_sections_first(order, self.metadatas, find_error_codes(query))
         order = [i for i in order if self.metadatas[i]["chunk_type"] not in excluded]
         return [
             RetrievedChunk(

@@ -1,28 +1,26 @@
 """Tests for Step 4 – retrieval (app/rag/retrieve.py)."""
 
-import urllib.request
-from dataclasses import replace
 from pathlib import Path
 
 import chromadb
 import chromadb.config
 import pytest
 
-from app.rag.chunking import Chunk, chunk_documents, find_error_codes
+from app.rag.chunking import Chunk, find_error_codes
 from app.rag.config import DEFAULT_QUERY_INSTRUCTION, load_settings
-from app.rag.extract import extract_documents
-from app.rag.index import build_index, ollama_embedder, open_client
+from app.rag.index import build_index, ollama_embedder
+from app.rag.answer import ANSWER_TOP_K
+from tests.conftest import needs_ollama
 from app.rag.retrieve import (
     RRF_K,
     Retriever,
+    code_sections_first,
     format_query,
     normalize_codes,
     ranks,
     rrf_score,
     tokenize,
 )
-
-DOCUMENTS_DIR = Path(__file__).resolve().parent.parent / "documents"
 
 # --- tokenizer and query handling --------------------------------------------
 
@@ -85,6 +83,18 @@ def test_ranks_highest_score_first_ties_by_id() -> None:
 def test_rrf_score() -> None:
     assert rrf_score([1, 3]) == pytest.approx(1 / (RRF_K + 1) + 1 / (RRF_K + 3))
     assert rrf_score([2, None]) == pytest.approx(1 / (RRF_K + 2))
+
+
+def test_code_sections_first() -> None:
+    metadatas = [
+        {"section_title": "Overview of error codes"},
+        {"section_title": "E-405 (invalid temperature sensor reading, Critical)"},
+        {"section_title": "Example support logs"},
+        {"section_title": "Distinguishing E-403, E-404 and E-405"},  # names three codes
+    ]
+    assert code_sections_first([0, 1, 2, 3], metadatas, ["E-405"]) == [1, 3, 0, 2]
+    assert code_sections_first([0, 1, 2, 3], metadatas, ["E-404"]) == [3, 0, 1, 2]
+    assert code_sections_first([2, 0, 1, 3], metadatas, []) == [2, 0, 1, 3]
 
 
 # --- retriever with a fake embedder -------------------------------------------
@@ -205,6 +215,19 @@ def test_results_are_deterministic(collection) -> None:
     assert scores == sorted(scores, reverse=True)
 
 
+def test_section_named_after_the_code_comes_first(tmp_path: Path) -> None:
+    # Like Troubleshooting "4.3 E-405 (...)": the code appears only in the title,
+    # while other chunks repeat it and match the query better.
+    procedure = make_chunk("E-404 procedure", "E-404 procedure\n\nReduce the power.")
+    client = chromadb.PersistentClient(
+        path=str(tmp_path / "chroma"),
+        settings=chromadb.config.Settings(anonymized_telemetry=False),
+    )
+    collection = build_index(CHUNKS + [procedure], keyword_embedder(), client, "test-model")
+    results = Retriever(collection, keyword_embedder()).retrieve("temperature E-404 E-404")
+    assert results[0].id == procedure.id
+
+
 def test_empty_collection_is_rejected(tmp_path: Path) -> None:
     client = chromadb.PersistentClient(
         path=str(tmp_path / "chroma"),
@@ -217,52 +240,36 @@ def test_empty_collection_is_rejected(tmp_path: Path) -> None:
 
 # --- integration with a running Ollama (skipped when unreachable) -----------
 
-def ollama_available(base_url: str) -> bool:
-    try:
-        with urllib.request.urlopen(f"{base_url}/api/tags", timeout=2):
-            return True
-    except (OSError, ValueError):
-        return False
-
-
-needs_ollama = pytest.mark.skipif(
-    not ollama_available(load_settings().ollama_base_url),
-    reason="Ollama not reachable at OLLAMA_BASE_URL",
-)
-
-
 @pytest.fixture(scope="module")
-def real_retriever(tmp_path_factory: pytest.TempPathFactory) -> Retriever:
-    """Index of the real documents with the configured model (about 50 s)."""
+def real_retriever(real_collection) -> Retriever:
     settings = load_settings()
-    client = open_client(replace(settings, chroma_dir=tmp_path_factory.mktemp("chroma")))
-    chunks = chunk_documents(extract_documents(DOCUMENTS_DIR))
-    embed_batch = ollama_embedder(settings)
-    collection = build_index(chunks, embed_batch, client, settings.embedding_model)
-    return Retriever(collection, embed_batch, settings.query_instruction)
+    return Retriever(real_collection, ollama_embedder(settings), settings.query_instruction)
 
 
+# The E-404 overview row is checked within the answer's top_k (9): the
+# code-named sections rule puts the four chunks of Troubleshooting 4.2 and
+# Error Code Reference 5.3 first (REASONING.md, "Code-named sections first").
 @pytest.mark.integration
 @needs_ollama
 @pytest.mark.parametrize(
-    ("query", "expected"),
+    ("query", "expected", "top_k"),
     [
         # Troubleshooting 4.2 and the E-404 row of the overview table.
-        ("Error E-404 at sensor 3: temperature exceeded", "troubleshooting.pdf:4.2:"),
-        ("Error E-404 at sensor 3: temperature exceeded", "error_codes.pdf:3:table_row:5"),
-        ("restart limit for S3 after E-404", "troubleshooting.pdf:4.2:"),
-        ("difference between E-403 and E-405", "error_codes.pdf:5.3:section:1"),
-        ("nominal airflow of the cooling fan", "sensor_manual.pdf:5.4:"),
+        ("Error E-404 at sensor 3: temperature exceeded", "troubleshooting.pdf:4.2:", 5),
+        ("Error E-404 at sensor 3: temperature exceeded", "error_codes.pdf:3:table_row:5", ANSWER_TOP_K),
+        ("restart limit for S3 after E-404", "troubleshooting.pdf:4.2:", 5),
+        ("difference between E-403 and E-405", "error_codes.pdf:5.3:section:1", 5),
+        ("nominal airflow of the cooling fan", "sensor_manual.pdf:5.4:", 5),
         # Bare code: the E-102 overview row.
-        ("E-102", "error_codes.pdf:3:table_row:2"),
+        ("E-102", "error_codes.pdf:3:table_row:2", 5),
         ("Sensor not responding, E-102 timeout. What should I do?",
-         "troubleshooting.pdf:3.2:section:1"),
+         "troubleshooting.pdf:3.2:section:1", 5),
         # E-102 applies to any sensor: no sensor ID, still found for sensor 3.
-        ("E-102 timeout on sensor 3", "error_codes.pdf:3:table_row:2"),
+        ("E-102 timeout on sensor 3", "error_codes.pdf:3:table_row:2", 5),
         # Lowercase code without hyphen.
-        ("e404 on sensor 3", "error_codes.pdf:3:table_row:5"),
+        ("e404 on sensor 3", "error_codes.pdf:3:table_row:5", ANSWER_TOP_K),
     ],
 )
-def test_expected_chunk_in_top_5(real_retriever: Retriever, query: str, expected: str) -> None:
-    found = [result.id for result in real_retriever.retrieve(query, top_k=5)]
+def test_expected_chunk_in_top_k(real_retriever: Retriever, query: str, expected: str, top_k: int) -> None:
+    found = [result.id for result in real_retriever.retrieve(query, top_k=top_k)]
     assert any(chunk_id.startswith(expected) for chunk_id in found), found
