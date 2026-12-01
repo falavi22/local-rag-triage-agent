@@ -15,7 +15,7 @@ forwards critical problems with priority.
 | Clear "not found" answer when the documents do not contain the information | ✅ "Not found in the provided documentation." (`cited_answer`) | ⚠️ fixed rules plus the LLM (app/rag/answer.py); frozen set: 4/4 unanswerable questions "not found", 18/19 answerable answered (q23 known limitation); API in Step 7 |
 | FastAPI service with `POST /query` returning the proposed solution and the sources | ✅ `answer` and `sources`; also `POST /triage` | |
 | n8n workflow: a simulated incoming message (e.g. "Error E-404 at sensor 3: temperature exceeded") calls `/query`, is classified as routine or critical, and produces a structured result (webhook payload or email draft) | ⚠️ webhook calls `/triage`, not `/query`; classification happens in the API, n8n routes on `priority` and returns a webhook payload | |
-| Critical problems are forwarded with priority | ✅ `forward_payload` with priority "high", recipient and deadline; routing `urgent_escalation` | |
+| Critical problems are forwarded with priority | ✅ `forward_payload` with priority "high", recipient and deadline; routing `urgent_escalation` | ⚠️ documented priority per code and required handling from the documents, highest priority as routing priority, threshold codes without a duration marked conditional, unknown cases "unknown" (app/rag/triage.py, tested); forwarding via API and n8n in Step 7 |
 | **Configuration and deployment** | | |
 | `docker compose up` starts the complete system | | |
 | LLM model name configurable via environment variable | ✅ `OLLAMA_MODEL` (app/rag_answer.py, compose.yaml) | |
@@ -25,7 +25,7 @@ forwards critical problems with priority.
 | **Code quality** | | |
 | Pydantic validation for API input and output | ✅ request and response models in app/api.py | |
 | Type hints | ⚠️ only app/api.py and app/triage_agent.py | |
-| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval, answers, evaluation (app/rag/); triage and API follow in Steps 6–7 |
+| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval, answers, evaluation (app/rag/); documented rules and triage (app/rag/); API follows in Step 7 |
 
 Legend: ✅ verified · ⚠️ partly · ❌ missing · blank = not checked yet
 

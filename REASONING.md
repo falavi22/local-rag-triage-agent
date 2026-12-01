@@ -360,3 +360,140 @@ to Step 6 (thresholds in Python, handling time from the priority table). The
 other findings (uncited excerpts, dropped safety steps, distorted conditional
 instructions) are listed in STATUS.md. top_k stays 9: no reviewed error is
 caused by the number of excerpts.
+
+## Step 6: safety decisions in Python
+Error code, priority, threshold comparison and deadlines are decided in Python
+from documented rules; the LLM only writes a short summary. This is an
+engineering decision, not only a workaround for the small model: these values
+must be exact, reproducible and testable, and a wrong one is dangerous (q21:
+the LLM said 8 mm/s is below 7.1 mm/s). It stays this way with a stronger model.
+
+## Step 6: rules read from the index
+Priorities, required handling, procedures, the symptom table, sensor limits and
+triggering conditions are parsed from the indexed chunks when the triage loads
+(app/rag/rules.py), each with the chunk it came from. Nothing is hard-coded, so a
+changed document changes the triage after re-indexing, and no second store is
+needed. Assumptions about the current documents, by field and column name:
+"Code" and "Priority" fields in table rows; a table with "Priority" and
+"Required handling"; procedure sections titled with the code; a table with a
+"Symptom ..." and a "Code" column; sensor rows with "ID", "Warning threshold" and
+"Critical limit" ("minimum" marks a lower limit); triggering conditions with
+"for more than N seconds". The priority comes from the first row in document
+order (Error Code Reference 3); a test checks that all four places that state a
+priority agree. The procedure is chosen by section title, not by the
+error_codes metadata, because 4.1 (E-403) also mentions E-404.
+
+## Step 6: code detection
+Order: code in the message; threshold check; quick-reference symptom.
+- Threshold check: a value with a unit is compared with the sensor table. The
+  sensor comes from its ID in the message or, without an ID, from the only
+  sensor that uses the unit (mm/s: S5, m³/h: S4; °C needs an ID). The code is the
+  triggering condition for that sensor with the matching priority that names the
+  limit (its value, or "critical limit" / "warning threshold"); exactly one must
+  match. A value equal to the limit counts as reaching it (safe side). A
+  comparison word directly before the value keeps it a bound: "below 15 m³/h" is
+  "< 15" (shown as such), which reaches the minimum 15; "below 20 m³/h" does not,
+  because the value may be above 15. A bound reaches a limit only if every value
+  within it does. The words are English comparison words (below, under, less
+  than, above, over, more than, < and >); only q06 uses one in the current set,
+  and durations are read without them. Duration: long enough, the code applies;
+  too short, no code ("unknown"); none given, the code is conditional: it is
+  marked "not confirmed, handled as a precaution", the priority is shown as
+  precautionary, and the condition is stated. Codes from the message, from a
+  threshold with a reported duration and from the quick reference are not
+  marked.
+- Quick reference: a symptom row matches only if all its content words occur in
+  the message (a message word may extend a symptom word); text in parentheses
+  ("(---)") is a symptom of its own; exactly one code must match. Word overlap
+  was tested first and is not usable: q07 "nominal airflow of the cooling fan"
+  would match E-301, and q21 matched E-501 and E-502 equally.
+- The strict symptom rule favours precision over recall: a symptom phrased
+  differently gets no code and goes to "unknown", i.e. immediate manual review.
+- Future work: LLM-based symptom matching, restricted to choosing one of the
+  codes in the symptom table (validated in Python).
+
+## Step 6: triage output
+Separate fields: codes, code source, documented priority, reason, required
+handling, threshold result, summary, procedures, sources. The text output has
+the key facts first (code, priority, required handling, threshold result), then
+the short LLM summary, then the full procedure verbatim with its source. The
+summary prompt gets the computed facts as correct facts it must not contradict;
+the procedure is never rewritten by the LLM, so safety steps (q01 lockout/tagout,
+q02/q05 "do not" steps) cannot be dropped.
+- Narrow summary: the LLM answers only the message's question (or, for a bare
+  error report, says what the error means) in one or two sentences and does not
+  repeat or paraphrase the procedure, the priority or the required handling,
+  unless the question asks for exactly that. In the first triage review the
+  partial ratings came from summaries that retold the procedure inexactly
+  (q01, q02, q05, q15); the verbatim procedure already covers the steps. The
+  rule is a prompt instruction only; the guard and template stay.
+- Several codes: each code keeps its documented priority ("Priority per code"),
+  with the required handling for each priority. The highest priority is only the
+  routing priority (documented_priority, used for forwarding); before, q09 showed
+  "Priority: Critical" for E-403 (Routine) and E-405 together.
+
+## Step 6: citations of /query answers
+The LLM still selects excerpt numbers. In addition, for each number with a unit
+or error code of the answer that no cited excerpt contains, the first uncited
+excerpt containing it is cited (review pattern 3: q14, q15, q20). Citing all
+excerpts would be complete but imprecise (up to about 6 sources).
+
+## Known gap: Troubleshooting 4.5
+"Checks before normal operation" applies "after a Critical temperature or
+cooling error" but names no code, so it is not part of any code's procedure
+(q15 misses it). Adding it would be a rule tailored to this document; it is left
+out and listed as a known gap for the README.
+
+## Step 6: summary guard
+Passing the computed priority to the LLM as a fact was not enough: in the first
+triage run the q22 summary said "Yes, this is urgent" for a Routine error, right
+under the correct priority line. A negation-aware phrase guard in Python checks
+every triage summary. Escalating wording (urgent, immediate, emergency, without a
+negation up to three words before it) fails for a Routine code; downplaying
+wording ("not urgent", "no immediate danger", "can continue", "no action
+needed") fails for a Critical code; "not urgent" for Routine passes. A failed
+summary is replaced by a template built only from the computed facts (code,
+name, priority, required handling) and the replacement is logged. A phrase rule
+cannot catch every wording; the template fallback keeps a caught case safe, and
+the key facts and the verbatim procedure stand above the summary in any case.
+
+## Step 6: automatic triage metrics
+`python -m app.rag.evaluate triage` also writes eval/metrics_triage.md, with the
+run configuration (LLM, embedding model, top_k, num_ctx, seed) at the top:
+summaries replaced by the template, and key facts and unsupported numbers twice,
+for the whole triage output and for the LLM summary alone (the text the LLM
+wrote, before the guard). The verbatim procedure contains most key facts, so the
+whole-output figures can hide a weak summary.
+- The summary is the only model-dependent part of the triage: code, priority,
+  required handling, threshold check and procedure are computed in Python.
+  Comparing LLMs via OLLAMA_MODEL with all other settings fixed therefore
+  measures the model alone.
+- A lower guard-fallback rate is a positive sign, not proof that all
+  contradictions are gone: the phrase guard sees only the wordings it knows.
+- Summary-only key-fact coverage is low by design after narrowing the summary
+  (key facts of a log line, e.g. q02 "safe state", are in the procedure, not in
+  a one-sentence answer). It is meant for comparing models, not as a quality
+  target.
+- Answers vary between runs (Step 8 item), so a comparison needs more than one
+  run per model: q22 was replaced by the template in the evaluation run and not
+  in a separate call with the same code.
+
+## Known limitation: triage summaries of the small model
+After narrowing the summary prompt, qwen3:1.7b still produced in triage run 2:
+q05 and q06 retell procedure steps; q06 distorts a condition ("if the airflow is
+still below 15 m³/h, report"; the procedure reports in any case); q15 cites
+"Section 4.3" (the procedure is 4.4); q20 states "the temperature at S3 is 60 °C
+or higher", which the documents do not give (under E-405 the temperature is
+unknown). There is no further summary tuning: the safety-relevant parts
+(priority, threshold check, verbatim procedure, guard) are computed in Python and
+do not depend on the summary, and the guard caught the dangerous q21 summary
+("Yes, you can continue operating the belt"). A larger model can be compared
+with the automatic metrics (OLLAMA_MODEL). Listed as a known limitation in the
+README (Step 8).
+
+## Known limitation: /query answers may omit the priority
+/query answers come from the LLM alone and do not compute a priority; in the
+Step 6 run the q01 answer had the full procedure (including lockout/tagout) but
+did not say "Critical". The priority is computed by the triage. The q01 check
+("Critical") therefore runs through the triage; the /query integration test
+keeps q08, q13 and q15.

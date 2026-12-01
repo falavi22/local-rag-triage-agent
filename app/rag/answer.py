@@ -4,7 +4,9 @@
   {"found": bool, "answer": str, "sources": [excerpt numbers]}.
 - Citations (document, page, section) are built from the metadata of the cited
   excerpts. The LLM only picks numbers; invalid numbers are dropped. If the LLM
-  says found but cites no valid number, all excerpts are cited.
+  says found but cites no valid number, all excerpts are cited. An uncited
+  excerpt is added when it is the first to contain a number with a unit or an
+  error code of the answer that no cited excerpt contains.
 - "Not found" without calling the LLM when nothing was retrieved or when the
   query names error codes and none of them occurs in the documents. Otherwise
   the LLM's found=false decides.
@@ -25,6 +27,7 @@ from dataclasses import dataclass, field
 from app.rag.chunking import find_error_codes
 from app.rag.config import Settings, load_settings
 from app.rag.retrieve import RetrievedChunk, Retriever, normalize_codes, open_retriever
+from app.rag.units import numbers_with_units
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +55,8 @@ Answer the question using ONLY the numbered excerpts.
 Rules:
 - Never add information that is not in the excerpts.
 - Give the concrete actions, values, units and deadlines from the excerpts.
-- Include safety warnings from the excerpts that apply to the question.
+- Include every safety precaution and every "do not" step of the procedure
+  that applies, before the other steps.
 - Be concise. Answer in English.
 - In "sources", list the numbers of the excerpts you used.
 - If the excerpts do not contain the answer, set "found" to false and leave
@@ -115,10 +119,12 @@ def ollama_llm(settings: Settings) -> Llm:
     return chat
 
 
-def build_prompt(question: str, excerpts: list[RetrievedChunk]) -> str:
-    """Numbered excerpts (each starts with its context header), then the question."""
+def build_prompt(question: str, excerpts: list[RetrievedChunk], facts: str = "") -> str:
+    """Numbered excerpts (each starts with its context header), optional facts
+    determined by the code, then the question."""
     numbered = "\n\n".join(f"[{number}] {chunk.text}" for number, chunk in enumerate(excerpts, start=1))
-    return f"EXCERPTS:\n\n{numbered}\n\nQUESTION:\n{question}"
+    facts_part = f"FACTS (determined from the documentation, correct):\n{facts}\n\n" if facts else ""
+    return f"EXCERPTS:\n\n{numbered}\n\n{facts_part}QUESTION:\n{question}"
 
 
 def parse_reply(raw: str, excerpt_count: int) -> tuple[bool, str, list[int]] | None:
@@ -151,6 +157,26 @@ def citations(chunks: list[RetrievedChunk]) -> list[Source]:
     return list(dict.fromkeys(to_source(chunk) for chunk in chunks))
 
 
+def answer_items(text: str) -> set[str]:
+    """Numbers with units and error codes in a text."""
+    return set(numbers_with_units(text)) | set(find_error_codes(normalize_codes(text)))
+
+
+def supporting_excerpts(
+    answer: str, excerpts: list[RetrievedChunk], cited: list[RetrievedChunk]
+) -> list[RetrievedChunk]:
+    """The cited excerpts plus, for each number with a unit or error code of the
+    answer that no cited excerpt contains, the first uncited excerpt containing it."""
+    result = list(cited)
+    covered = set().union(*(answer_items(c.text) for c in cited)) if cited else set()
+    for item in sorted(answer_items(answer) - covered):
+        extra = next((c for c in excerpts if c not in result and item in answer_items(c.text)), None)
+        if extra is not None:
+            result.append(extra)
+            covered |= answer_items(extra.text)
+    return result
+
+
 def not_found(reason: str, excerpts: list[RetrievedChunk] | None = None) -> Answer:
     return Answer(found=False, text=NOT_FOUND_TEXT, sources=[], reason=reason,
                   excerpts=excerpts or [])
@@ -161,6 +187,8 @@ def answer_question(
     retriever: Retriever,
     llm: Llm,
     top_k: int = ANSWER_TOP_K,
+    system_prompt: str = SYSTEM_PROMPT,
+    facts: str = "",
 ) -> Answer:
     codes = find_error_codes(normalize_codes(question))
     if codes and not set(codes) & retriever.known_codes:
@@ -170,7 +198,7 @@ def answer_question(
     if not excerpts:
         return not_found(REASON_NO_CHUNKS)
 
-    reply = parse_reply(llm(SYSTEM_PROMPT, build_prompt(question, excerpts)), len(excerpts))
+    reply = parse_reply(llm(system_prompt, build_prompt(question, excerpts, facts)), len(excerpts))
     if reply is None:
         logger.warning("LLM reply is not valid JSON; answering 'not found'")
         return not_found(REASON_INVALID_REPLY, excerpts)
@@ -178,7 +206,8 @@ def answer_question(
     if not found or not text:
         return not_found(REASON_LLM_NOT_FOUND, excerpts)
 
-    cited = [excerpts[n - 1] for n in numbers] or excerpts
+    cited = [excerpts[n - 1] for n in numbers]
+    cited = supporting_excerpts(text, excerpts, cited) if cited else excerpts
     return Answer(found=True, text=text, sources=citations(cited), reason=REASON_ANSWERED,
                   excerpts=excerpts, cited=cited)
 

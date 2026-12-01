@@ -20,7 +20,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 3 | Indexing | done |
 | 4 | Retrieval | done |
 | 5 | Answer generation and evaluation | done |
-| 6 | Triage | open |
+| 6 | Triage | in progress |
 | 7 | Integration (API, n8n), removal of old RAG modules | open |
 | 8 | Tests, README, `docker compose up` | open |
 
@@ -103,6 +103,113 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   recorded under "Open questions".
 - Tests: 228 passed with Ollama (212 fast, 16 integration).
 
+### Step 6 – Triage (in progress)
+- app/rag/rules.py: documented rules parsed from the indexed chunks, each with its
+  source: priority per code (Error Code Reference 3), required handling per
+  priority (2.1), procedure per code (code-named Troubleshooting section),
+  symptom table (Troubleshooting 2), sensor limits (Sensor Manual 5.1),
+  triggering conditions with durations (Error Code Reference 5.x).
+- app/rag/triage.py: code from the message, else threshold check in Python, else
+  strict quick-reference match; no code -> documented priority "unknown".
+  Separate fields (codes, code source, priority, reason, handling, threshold
+  result, summary, procedures, sources); text output: key facts, LLM summary,
+  procedure verbatim with source. Script `python -m app.rag.triage "message"`.
+- app/rag/answer.py (/query answers): prompt asks for every safety precaution
+  and "do not" step; citations add the first uncited excerpt that contains a
+  number or code of the answer not covered by the cited ones.
+- app/rag/units.py: number-with-unit parsing shared by review and triage;
+  `values_with_relations` keeps a comparison word before a value ("below 15
+  m³/h" -> "< 15").
+- Evaluation: `python -m app.rag.evaluate triage` (eval/review_triage.md);
+  `answers` and `summary` take `--review`; /query rerun in eval/review_step6.md
+  (started from the Step 5 ratings; 12 changed answers marked for review).
+- Code detection on the frozen set: q05, q20 -> E-405 and q22 -> E-601 (quick
+  reference); q06 -> E-301 and q21 -> E-502 (threshold); questions without a
+  code (q07, q10–q13, q17–q19, q23) -> unknown.
+- Before/after (automated checks, 19 answerable / 4 unanswerable):
+
+  | run | not found 4/4 | answered | key facts missing | numbers unsupported |
+  |---|---|---|---|---|
+  | Step 5 /query | 4/4 | 18/19 | 6 (q02, q05, q14, q21, q22, q23) | 0 |
+  | Step 6 /query, run 1 | 4/4 | 18/19 | 6 (q01, q04, q05, q14, q22, q23) | 0 |
+  | Step 6 /query, run 2 | 4/4 | 18/19 | 7 (run 1 plus q20) | 0 |
+  | Step 6 triage, with guard | 4/4 | 18/19 | 3 (q12, q14, q23) | 0 |
+
+  The two /query runs use the same code; q20 differs between them (run-to-run
+  variation, Step 8 item).
+
+- Summary guard (REASONING.md): in the first triage run the q22 summary said
+  "Yes, this is urgent" for a Routine error. With the guard it is replaced by the
+  template (logged); no other summary was replaced. q21 is correct in triage
+  (E-502 from the threshold check, "You cannot keep running the belt").
+- q01 "Critical" is checked through the triage; the /query integration test
+  keeps q08, q13 and q15 (known limitation: /query answers may omit the
+  priority).
+- Review files: eval/review_triage.md (23 rows) and eval/review_step6.md (12
+  changed rows marked), regenerated after the guard.
+- Triage review 1 done (eval/review_triage.md, 23/23; merged from two
+  independent LLM-assisted reviews, Claude and ChatGPT, stricter rating per
+  cell; method, agreement and reasons in eval/review_triage_notes.md), summary
+  in eval/results_triage.md (Step 5 /query results in eval/results.md
+  unchanged):
+
+  | column | yes | no | partial |
+  |---|---|---|---|
+  | correct | 15 | 2 (q14, q23) | 6 (q01, q02, q05, q06, q09, q15) |
+  | complete | 19 | 1 (q23) | 3 (q12, q14, q15) |
+  | faithful | 17 | 1 (q14) | 5 (q01, q02, q05, q06, q15) |
+
+  Compared with Step 5 /query: q21 and q22 are now correct; q14 is wrong (the
+  summary confirms that a low supply voltage causes E-405; the documents link it
+  to E-101; per the user the claim is true per Error Code Reference 6, which the
+  summary does not cite: Step 8 known limitation).
+- Fixes after review 1:
+  - Threshold parser (q06): "below 15 m³/h" stays "< 15" and the text shows
+    "S4 < 15 m³/h"; a bound reaches a limit only if every value within it does.
+    A threshold code without a reported duration is marked conditional ("not
+    confirmed, handled as a precaution"; field code_conditional, priority shown
+    as precautionary).
+  - Narrow summary: the LLM answers only the question in one or two sentences
+    and does not retell the procedure; guard and template kept.
+  - Several codes (q09): priority per code (field code_priorities) and required
+    handling per priority; the highest priority is only the routing priority
+    (documented_priority).
+  - Automatic metrics in eval/metrics_triage.md with the run configuration at
+    the top (REASONING.md, "Step 6: automatic triage metrics").
+- Already in place before these fixes (not added again): summary guard with
+  template fallback and the summary_replaced field; routing on the highest
+  priority; the E-999 unit test (documented priority "unknown", no LLM call);
+  the Step 7 item for the manual-review route; LLM_SEED.
+- eval/review_step6.md checked against the current code: /query code
+  (answer.py, units.py, review.py) unchanged since the file was written; answer
+  hashes, key facts and direction flags recomputed without a mismatch. Not
+  regenerated, since a rerun would only add run-to-run variation. The fixes above
+  do not touch /query.
+- Triage run 2 (after the fixes; qwen3:1.7b, qwen3-embedding:0.6b, top_k 9,
+  num_ctx 8192, seed 42), eval/metrics_triage.md:
+
+  | metric | whole output | summary only |
+  |---|---|---|
+  | key facts present (answerable) | 29/32 | 18/32 |
+  | answers with all key facts | 16/19 | 8/19 |
+  | unsupported numbers | 0 | 0 |
+
+  Guard fallbacks: 2/18 (q21: "Yes, you can continue operating the belt", a
+  correct catch; q22, not replaced in a separate call with the same code).
+  Automated checks unchanged (4/4 not found, 18/19 answered, key facts missing
+  in q12, q14, q23). 12 rows changed and are marked for review in
+  eval/review_triage.md (q01–q06, q09, q12, q14, q15, q20, q21).
+  Seen in the changed summaries, for the review: q05 and q06 still retell
+  procedure steps (q06: "if the airflow is still below 15 m³/h, report", a
+  distorted condition); q15 cites "Section 4.3" (the procedure is 4.4); q20 says
+  "the temperature at S3 is 60 °C or higher", which the documents do not state
+  (the temperature is unknown under E-405).
+- Tests: 321 passed with Ollama (301 fast, 20 integration).
+- Mistake during implementation: tests/test_triage.py (v1 tests) was
+  overwritten by the new tests and restored from git at once; the new tests
+  are in tests/test_rag_triage.py.
+
+
 ## Open questions
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
@@ -113,6 +220,27 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 7: the rag-index service in compose.yaml still runs the old indexer
   (app.index_documents). It must run app.rag.index with the new environment
   variables (EMBEDDING_MODEL, OLLAMA_BASE_URL, DOCUMENTS_DIR, CHROMA_DIR).
+- Step 7: the n8n workflow routes documented_priority "unknown" to a separate
+  manual-review branch, labelled "unclassified", that notifies a person
+  immediately (deliberate addition to the routine/critical decision). Verify
+  end to end that E-999 (q16) gives documented_priority "unknown" and the
+  manual-review route in the structured output.
+- Step 7: incident messages (error reports, log lines) go to the triage,
+  documentation questions to /query (relates to the /query vs /triage item
+  above).
+- Step 7: the API test for the priority checks the field documented_priority,
+  not the LLM text (/query answers may omit the priority, REASONING.md).
+- Step 6: LLM-assisted review (by the user) of the 12 changed rows in
+  eval/review_triage.md (triage run 2) and of the 12 changed rows in
+  eval/review_step6.md (/query); then `summary --review ... --results ...` for
+  both files.
+- Step 8: README known limitation: triage summaries of the small model (q05,
+  q06 retell steps, q06 distorts a condition, q15 wrong section, q20 states a
+  temperature the documents do not give); no further summary tuning
+  (REASONING.md, "Known limitation: triage summaries of the small model").
+- Step 8: q14 known limitation: the triage summary says a low supply voltage
+  can cause E-405; true per Error Code Reference 6, but that section is not
+  cited. README.
 - Step 8: held-out evaluation set. A fresh agent session that reads only the
   three PDFs writes 8 to 10 questions for randomly selected sections (fixed
   seed), with required items in the same format as eval/questions.json. The
@@ -120,18 +248,9 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   were not fitted to the frozen set.
 - Step 8: review CLAUDE.md before delivery. Remove outdated pitfalls (e.g. the
   old RAG modules after Step 7), merge duplicates, and keep it short.
-- Step 6: read the priority for a code directly from the Error Code Reference row
-  via metadata (error_codes, source, chunk_type table_row) instead of relying on
-  its retrieval rank.
 - Step 8: top_k stays 9. The manual review found no error caused by 9 excerpts
-  (q20 correct and complete at 9 in the reviewed run); the open problems are the
-  patterns below. Re-check with the held-out set.
-- Step 6: threshold checks are done in Python, never by the LLM: compare value,
-  unit and duration from the message against the sensor table (warning
-  threshold, critical limit, duration). If the message gives no duration, the
-  answer states the condition (e.g. "critical if it lasts more than 10 s") and
-  recommends the safe action. Found in Step 5: for "8 mm/s for about 20 seconds"
-  (q21) the LLM said 8 mm/s is below 7.1 mm/s and that the belt may keep running.
+  (q20 correct and complete at 9 in the reviewed run). Re-check with the
+  held-out set.
 - Step 8: answers are not fully reproducible. At temperature 0 the same
   question with the same excerpts gave different answers inside the evaluation
   run and in separate calls (q20: "reference measurement" present in one, missing
@@ -140,48 +259,18 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   seed is now set in the Ollama options (LLM_SEED in app/rag/answer.py); whether
   it removes the variation is not verified; the two Step 8 runs check it.
 - Step 8: the final evaluation runs twice and both results are reported (answers
-  vary between runs, see the Step 5 item above).
-- Step 6: the required handling for a priority (e.g. "within 24 hours" for
-  Routine, "within 15 minutes" for Critical) is read at index time from the
-  Error Code Reference priority table (columns Priority / Required handling)
-  and stored with its source (document, page, section). The triage uses this
-  stored value, never a hard-coded number, so a changed document changes the
-  answer after re-indexing.
-- Possible next step (out of scope for this rebuild): a general mechanism that
-  extracts rules (thresholds, deadlines, required handling) from all documents.
-- Error patterns from the Step 5 manual review (eval/review_notes.md):
-  1. Step 6: number comparison by the LLM is unreliable (q21). Fix: threshold
-     checks in Python (item above).
-  2. Step 6: priority handling is stated inconsistently (q22: a Routine error
-     called urgent). Fix: handling time read from the priority table by code
-     (item above).
-  3. Step 6: citations are incomplete; answers use excerpts they do not cite
-     (q14, q15, q20). Candidates: cite every excerpt that supports a sentence,
-     or cite all passed excerpts. Decide before the API response in Step 7.
-  4. Step 6: safety steps at the start of procedures are often dropped (q01
-     lockout/tagout before checking relays, q02, q05). Candidate: a prompt
-     instruction to always include safety precautions and "do not" steps from
-     the procedure.
-  5. Step 6: small distortions of conditional instructions (q05: sensor replaced
-     when the current is out of range; q15: reporting presented as a condition
-     for restoring power). No fix yet; check whether the changes for 3 and 4
-     reduce them, and measure on the held-out set in Step 8.
+  vary between runs, see the item above).
+- Step 8: small distortions of conditional instructions (Step 5 review pattern
+  5: q05, q15) are not fixed in /query answers; in triage the procedure is shown
+  verbatim. Measure on the held-out set.
 - Step 8: the README states the review method honestly (REASONING.md, "Manual
   answer review"): LLM-assisted, by models of other families, spot-checked by
   the user.
-- Review analysis (Step 5): most failures are in generation, not retrieval
-  (q01, q02, q05, q15: the right section was retrieved, but the LLM dropped or
-  distorted steps). A larger model is not available on this server. For Step 6:
-  1. Step 6: when the error code is known, the answer includes the full
-     procedure steps of the code-named section verbatim, with source; the LLM
-     only writes a short summary.
-  2. Step 6: the code comes from the message; if there is none, from a retrieved
-     quick-reference row (symptom to code) or from a Python threshold check
-     against the sensor table.
-  3. Step 6: if no code is found, documented_priority is "unknown", not
-     "critical" (REASONING.md, "Unknown error codes"). Step 7: the n8n workflow
-     routes "unknown" to a separate manual-review branch, labelled
-     "unclassified", that notifies a person immediately. This third route is a
-     deliberate addition to the task's routine/critical decision.
-  4. Step 6: after Step 6, rerun the same 23-question evaluation and report the
-     results before and after.
+- Step 8: the README lists Troubleshooting 4.5 (checks before normal operation)
+  as a known gap (REASONING.md).
+- Step 8: the README states that the strict symptom rule favours precision over
+  recall (REASONING.md, "Step 6: code detection").
+- Possible next step (out of scope for this rebuild): a general mechanism that
+  extracts rules (thresholds, deadlines, required handling) from all documents.
+- Possible next step: LLM-based symptom matching, restricted to choosing one of
+  the codes in the symptom table (REASONING.md).
