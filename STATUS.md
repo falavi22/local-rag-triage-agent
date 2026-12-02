@@ -280,16 +280,29 @@ Progress:
 - Old modules and v1 tests deleted (list above). The Dockerfile default command
   starts the API (was app/extract_pdf.py); compose.yaml (rag-index) still
   refers to the old indexer until the compose stage.
-- Tests: 328 passed with Ollama (304 fast, 24 integration).
-- Next: compose (Mailpit, ports, new indexer, environment), then the workflow.
+- Compose done (not yet run; Docker is not accessible to the agent):
+  ollama-init pulls EMBEDDING_MODEL and OLLAMA_MODEL; rag-index runs
+  app.rag.index; rag-index and the API get the app.rag settings from one
+  shared block (models from .env with defaults; Ollama URL and paths fixed for
+  the container); new service mailpit (axllent/mailpit:v1.33.1, web UI on
+  MAILPIT_PORT, default 8025; SMTP only inside the network); n8n waits for
+  mailpit. .env.example has MAILPIT_PORT. README: "Port conflicts".
+  Local only: compose.override.yaml publishes Ollama on OLLAMA_PORT (default
+  11434).
+- tests/test_compose.py: 8 static tests (new modules, settings per service, no
+  fixed model in the pull, every published port configurable, local and in
+  .env.example, Mailpit pinned, images pinned, no deleted module referenced).
+- Tests: 336 passed (312 fast, 24 integration with Ollama).
+- Next: the workflow, then the end-to-end check by the user.
 
 ## Open questions
-- Step 7: ollama-init in compose.yaml pulls a fixed embedding model
-  (qwen3-embedding:0.6b). It must pull the model from EMBEDDING_MODEL, so the
-  embedding model is configurable end to end.
-- Step 7: the rag-index service in compose.yaml still runs the old indexer
-  (app.index_documents). It must run app.rag.index with the new environment
-  variables (EMBEDDING_MODEL, OLLAMA_BASE_URL, DOCUMENTS_DIR, CHROMA_DIR).
+- Step 7: `docker compose up` on fresh volumes (user): pulls of
+  EMBEDDING_MODEL and OLLAMA_MODEL, index built by app.rag.index, API answers
+  /query, Mailpit UI reachable.
+- Step 8 (user decision, requirements.txt): langchain-text-splitters is no
+  longer used (only the deleted app/chunking.py imported it); remove it.
+- Step 8: tests/test_compose.py uses PyYAML, which is installed only as a
+  chromadb dependency; list it in requirements-dev.txt if wanted.
 - Step 7: the n8n workflow routes documented_priority "unknown" to the
   manual-review branch (Switch fallback) that notifies a person immediately
   (deliberate addition to the routine/critical decision). Verify

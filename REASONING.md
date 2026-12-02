@@ -575,3 +575,20 @@ codes); priority_per_code keeps each code's own priority.
 - The triage evaluation files (eval/review_triage.md, eval/metrics_triage.md)
   were made before the no-code change; the questions without a code (q07,
   q10–q13, q17–q19, q23) would now get the /query answer.
+
+## Step 7: compose wiring
+- One shared environment block for rag-index and the API, so both always use
+  the same embedding model (the collection name depends on it). Model names and
+  the context window come from .env with the defaults of app/rag/config.py.
+  OLLAMA_BASE_URL and the paths are fixed in compose.yaml: they are the wiring
+  inside the compose network and the container (http://ollama:11434,
+  /project/documents, /project/chroma_db), and a local .env written for running
+  outside Docker (e.g. OLLAMA_BASE_URL=http://127.0.0.1:11434) must not break
+  the containers.
+- ollama-init pulls EMBEDDING_MODEL and OLLAMA_MODEL, so both models are
+  configurable end to end.
+- Mailpit (pinned version) is a local SMTP catcher: notifications are visible
+  in its web UI and never leave the machine. Only its web UI is published; SMTP
+  stays inside the compose network.
+- Every published host port has a variable with a default (RAG_PORT,
+  N8N_PORT, MAILPIT_PORT) and is bound to 127.0.0.1; README "Port conflicts".

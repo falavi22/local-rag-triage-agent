@@ -1,3 +1,15 @@
+# Settings of the RAG pipeline (app/rag/config.py). Model names come from .env
+# (or the defaults below); the Ollama URL and the paths are the fixed wiring
+# inside the compose network and the container, not user settings.
+x-rag-environment: &rag-environment
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+  OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+  EMBEDDING_QUERY_INSTRUCTION: ${EMBEDDING_QUERY_INSTRUCTION:-}
+  OLLAMA_BASE_URL: http://ollama:11434
+  DOCUMENTS_DIR: documents
+  CHROMA_DIR: chroma_db
+
 services:
 
   ollama:
@@ -18,10 +30,11 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen3-embedding:0.6b}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        ollama pull qwen3-embedding:0.6b &&
+        ollama pull "$$EMBEDDING_MODEL" &&
         ollama pull "$$OLLAMA_MODEL"
 
   rag-index:
@@ -29,18 +42,18 @@ services:
     depends_on:
       ollama-init:
         condition: service_completed_successfully
+    environment: *rag-environment
     volumes:
       - ./documents:/project/documents:ro
       - chroma_data:/project/chroma_db
-    command: ["python", "-m", "app.index_documents"]
+    command: ["python", "-m", "app.rag.index"]
 
   rag-api-v2:
     build: .
     depends_on:
       rag-index:
         condition: service_completed_successfully
-    environment:
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+    environment: *rag-environment
     volumes:
       - ./documents:/project/documents:ro
       - chroma_data:/project/chroma_db
@@ -63,12 +76,21 @@ services:
       timeout: 5s
       retries: 20
 
+  mailpit:
+    # Local SMTP catcher: n8n's emails end up here and never leave the machine.
+    # SMTP (1025) is used only inside the compose network; the web UI is published.
+    image: axllent/mailpit:v1.33.1
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+
   n8n:
     image: docker.n8n.io/n8nio/n8n:2.46.6
     entrypoint: ["tini", "--", "/bin/sh", "/workflows/start-n8n.sh"]
     depends_on:
       rag-api-v2:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     ports:
       - "127.0.0.1:${N8N_PORT:-5678}:5678"
     environment:
