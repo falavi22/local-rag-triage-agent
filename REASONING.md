@@ -668,3 +668,87 @@ an instance-specific ID, so it could not work on a fresh machine.
 - The workflow JSON is checked statically (tests/test_workflow.py); its n8n
   expressions are syntax-checked with Node.js when available. Running it needs
   Docker (user check).
+
+## Step 7: audit of the triage rules (app/rag/rules.py, app/rag/triage.py)
+Every rule, pattern, word list and constant the triage decides with, including
+the helpers it imports (units.py, chunking.py, retrieve.py). Classes:
+(a) general mechanism; (b) depends on the layout or conventions of these
+documents (assumption named); (c) specific to particular codes, values, symptoms
+or evaluation questions (with whether it could be read from the documents).
+A search of both files for code IDs, sensor IDs, values with units and question
+IDs finds them only in docstrings and comments: no decision is keyed to a
+particular code, sensor, value or evaluation question.
+
+### rules.py (reading the documents)
+| # | Item | Class | Assumption / note |
+|---|---|---|---|
+| 1 | `CODE_PATTERN` `^E-\d{3}$` | b | Error codes are "E-" plus three digits. |
+| 2 | `TITLE_CODE_PATTERN`: procedure = section whose title starts with the code; all chunks of that section joined | b | Troubleshooting Guide names one section per code, code first in the title. |
+| 3 | `DURATION_PATTERN` "for more than N seconds" | b | Durations in triggering conditions are written this way and in seconds. Other wording ("longer than 2 minutes") gives no duration, so the code is treated as having none. |
+| 4 | `TABLE_LINE`, `markdown_tables` | a | Format of our own extractor output. |
+| 5 | `body`: context header = first line plus blank line | a | Format of our own chunker. |
+| 6 | `row_fields`: "Name: value \| Name: value" | a | Format of our own chunker. |
+| 7 | Priority: row with "Code" and "Priority"; the first in document order wins (`section_key`) | b | Column names; the first statement (Error Code Reference 3) is authoritative and later ones agree (checked by the Step 6 consistency test on `all_priorities`). |
+| 8 | Name: row with "Code" and "Name" | b | Column names. |
+| 9 | Trigger: row with "Code" and "Triggering condition"; priority from the same row; sensors = sensor IDs written in the row (chunk metadata `sensor_ids`) | b | Column names; the condition row carries the priority and names its sensors as S-IDs. |
+| 10 | Sensor: row with "ID", "Warning threshold", "Critical limit" (and "Measured quantity") | b | Column names of Sensor Manual 5.1. |
+| 11 | `parse_limit`: the first number with a unit; "minimum" prefix = lower limit, otherwise upper | b | Lower limits are written "minimum …"; one value per cell. |
+| 12 | Required handling: table with "Priority" and "Required handling"; first row per priority | b | Column names of Error Code Reference 2.1. |
+| 13 | Symptom: a column starting with "Symptom" plus a "Code" column | b | Column names of the quick reference. |
+
+### triage.py (deciding)
+| # | Item | Class | Assumption / note |
+|---|---|---|---|
+| 14 | `PRIORITY_ORDER` {"Critical": 0, "Routine": 1} | c | Specific priority names. The names could be read from the handling table (2.1); which one is more severe is not stated as data, so the order stays a fixed policy. |
+| 15 | Safety rules that name a priority: Routine only when documented and the value fits; a mismatch turns Routine into "unknown", Critical stays; the value check adds only Critical codes; the guard checks escalating wording for Routine and downplaying wording for Critical | c | Same priority names; the policy (Critical is the safe side) cannot be read from the documents. |
+| 16 | Level mapping: "critical limit" belongs to Critical codes, "warning threshold" to Routine codes (`threshold_findings`, `trigger_limits`) | b | The sensor-table columns line up with the two priorities. |
+| 17 | `names_limit`: a condition names a limit by its value or by the words "critical limit" / "warning threshold" | b | Conditions use the sensor-table column names or the limit value. |
+| 18 | `trigger_limits` (a code is measurable) | b | Built from 9, 16 and 17. |
+| 19 | Threshold check: critical limit before warning; exactly one candidate trigger, otherwise no code; most severe finding wins | a | |
+| 20 | `reached`: a value equal to the limit reaches it; a bound reaches it only if every value inside does | a | Safe side. |
+| 21 | Duration: the longest reported duration; equal to the required duration counts as "more than"; no duration means a conditional (precautionary) code | a | Safe side. |
+| 22 | `message_sensors`: sensor named in the message with that unit; without a name, the only sensor using the unit | a | |
+| 23 | Value check: exact values only; the threshold check runs as if there were no code; mismatch → key fact and template summary | a | |
+| 24 | Code order: message codes, then threshold check, then quick reference; codes not in the documents ignored | a | |
+| 25 | `STOPWORDS` | a | Small general English list. |
+| 26 | `WORD` pattern with the token `---` | c | Exists for the symptom "(---)" (display shows dashes). Could be generalised (any run of punctuation as a token) rather than read from the documents. |
+| 27 | `PARENTHESES`: text in parentheses is an alternative symptom | b | Quick-reference rows put an alternative display text in parentheses. |
+| 28 | `symptom_matches`: every content word occurs (prefix match); `quick_reference_code`: exactly one code | a | |
+| 29 | `ESCALATING`, `DOWNPLAYING` phrase lists | a | General English urgency wording, independent of the documents. |
+| 30 | `NEGATION` up to three words before | a | |
+| 31 | `SUMMARY_PROMPT` | c | "industrial furnace" names the domain; could be read from the document titles or left out. The rest is general. |
+| 32 | `UNKNOWN`, `CODE_FROM_*`, `RELATION_TEXT`, reason and routing-reason texts, key-fact and template wording | a | |
+| 33 | `answer_text`: no code and no threshold result → the /query answer alone | a | |
+
+### Imported helpers the triage depends on
+| # | Item | Class | Assumption / note |
+|---|---|---|---|
+| 34 | `ERROR_CODE_PATTERN` and `QUERY_CODE_PATTERN` (E404, e-404, E 404 → E-404) | b | Code format "E-" plus three digits. |
+| 35 | `SENSOR_ID_PATTERN` `S\d`, `SENSOR_NUMBER_PATTERN` "sensor 3" | b | Sensor IDs are "S" plus one digit; S10 would not be found. |
+| 36 | `UNITS` table | c | The units that occur in these documents (°C, mm/s, m³/h, mA, V …). The units of the sensor table could be read from the documents; the spelling variants in messages (m3/h, seconds) could not. A sensor in a new unit (e.g. bar) would not be checked. |
+| 37 | `RELATION_WORDS` | a | General English comparison words. |
+| 38 | `SECONDS_PER_UNIT`, `TIME_UNITS` | a | |
+
+### Counts
+- (a) general mechanism: 17 (items 4–6, 19–25, 28–30, 32, 33, 37, 38)
+- (b) documents' layout or conventions: 16 (items 1–3, 7–13, 16–18, 27, 34, 35)
+- (c) specific: 5 (items 14, 15, 26, 31, 36). None is a particular code, sensor
+  value or evaluation question. Partly readable from the documents: the priority
+  names (14, 15, but not their order or the safety policy), the domain word (31)
+  and the sensor-table units (36). Item 26 could be made general instead.
+
+### Validation and type hints
+- Request and response validation uses Pydantic. `QueryRequest` checks the
+  question length (1–10000) and top_k (1–20). `/query` declares
+  `response_model=QueryResponse`, with `Literal` types for code_source and
+  routing_priority and the nested `SourceModel` and `Procedure` models. Invalid
+  input returns 422 (tests/test_api.py, `test_invalid_input_is_422`). Internal
+  results (TriageResult, Rules) are frozen dataclasses; they never cross the
+  API boundary without going through QueryResponse.
+- Functions in app/ without full type hints (AST check of every function):
+  - `app/rag/evaluate.py:147` `open_collection()`: no return type.
+  - `app/rag/triage.py:305` `duration_finding(...)`: parameter `trigger` has no
+    type (it is a `Trigger`).
+  - Minor: `key_fact_lines(..., value_checks: list[str] = ())` has a tuple
+    default for a list type.
+  These are recorded only; nothing was changed in this audit.
