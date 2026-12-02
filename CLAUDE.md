@@ -64,6 +64,11 @@ Ask instead of guessing.
 3. Do not build for hypothetical cases that do not occur in the data; keep the
    solution as simple as the data allows.
 4. Every exception found in the data gets a test.
+5. From Step 7 on, only fix wrong or unsafe answers, anything that breaks the
+   demo or the docker compose setup, anything that prevents the system from
+   running on other hardware or with a different model, and gaps in the
+   requirements listed in REQUIREMENTS.md; record every other weakness as a
+   known limitation in REASONING.md instead of adding new logic.
 
 ## Workflow
 1. Read the context files.
