@@ -45,18 +45,4 @@ No rule is keyed to a particular code, value or evaluation question.
   ratings from earlier runs).
 
 ## Limitations
-- Small model: summaries sometimes retell steps or bend a condition (q05, q06,
-  q15, q20); `/query` answers can repeat steps or contradict the priority (it
-  has no guard).
-- Invented steps in `/query` answers to documentation questions without a
-  procedure, despite the prompt rule.
-- Answers vary between runs at temperature 0, even with a fixed seed.
-- Strict symptom matching: precision over recall; other messages go to manual
-  review.
-- The value check does not cover E-405, E-101, E-102, E-601, nor a value without
-  a sensor ID whose unit several sensors share.
-- Fixed unit list for values in messages.
-- Troubleshooting 4.5 (checks before normal operation) names no code and is in
-  no procedure; the warranty question (q23) gets "not found".
-- The question set was written with knowledge of the documents; ratings come
-  from two independent LLM-assisted reviews, not domain experts.
+See the Known limitations section of README.md.

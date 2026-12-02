@@ -35,7 +35,7 @@ Work only on the current step. No unrequested features or refactoring.
 Suggestions go under "Open questions" in STATUS.md.
 
 ## Code
-- New RAG code: package app/rag/. Old modules stay unchanged until Step 7.
+- New RAG code: package app/rag/.
 - Python with type hints; Pydantic models for API input and output.
 - pytest tests in tests/ for every function that matters.
 - Configuration via .env; no hard-coded paths, model names or URLs.
@@ -44,8 +44,6 @@ Suggestions go under "Open questions" in STATUS.md.
 - Docker commands may require permissions the agent does not have; ask the user.
 - Ollama runs inside the compose stack (exposed on 127.0.0.1:11434 when needed).
 - ChromaDB metadata accepts scalar values only; store lists as comma-separated strings.
-- app/rag_answer.py, app/triage_evidence.py and app/recurrence.py depend on the
-  previous documents and will fail with the new ones; they are replaced in Step 7.
 - Table detection depends on the PyMuPDF version: newer versions miss the
   E-101/E-102 table on page 2 of error_codes.pdf. Keep the pinned version;
   tests/test_extract.py checks the table counts.
@@ -71,8 +69,7 @@ Ask instead of guessing.
 ## Workflow
 1. Read the context files.
 2. Propose a short plan for the current step and wait for approval.
-3. Implement and run the tests. Failures of old RAG modules caused by the new
-   documents are reported, not fixed.
+3. Implement and run the tests.
 4. Summarise what was done and why.
 5. Update STATUS.md and REASONING.md.
 6. After approval, commit the step.

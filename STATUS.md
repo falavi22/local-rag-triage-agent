@@ -1,8 +1,8 @@
 # Status
 
 ## Final state
-The rebuild (branch `rag-rebuild`) is complete. Tag `v1` keeps the earlier
-version.
+The rebuild (branch `rag-rebuild`) is complete and merged into main
+(`--no-ff`). Tag `v1` keeps the earlier version.
 
 | Step | Content | Status |
 |---|---|---|
@@ -40,8 +40,9 @@ version.
   from earlier runs.
 
 ## Open points
-- Repeat the Docker check after the Step 8 email changes, then merge
-  `rag-rebuild` into main (fast-forward).
+- Done: the Docker check after the Step 8 changes passed (the emails, and the
+  evaluation command inside Docker); `rag-rebuild` was merged into main with
+  `--no-ff`.
 - Step 8: the prompt rule did not stop invented steps in `/query` answers to
   documentation questions (q07, q09, q11, q13 in the final run). Not fixed;
   recorded as a known limitation.

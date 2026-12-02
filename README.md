@@ -113,23 +113,16 @@ answer are built from the metadata of the excerpts the LLM used.
   a narrow job: write a short answer from the retrieved text. Priority,
   procedure and sources do not depend on it.
 
-### Changing the model
-```sh
-OLLAMA_MODEL=qwen3:4b docker compose up -d
-```
-The model is pulled at start. A new `EMBEDDING_MODEL` works the same way; the
-index is built again into a new collection for that model. Put the setting in
-`.env` to keep it.
+### Changing or comparing models
 
-### Comparing models on another machine
-
-1. **Set the model** inline or in `.env`, then start:
+1. **Set the model** inline or in `.env` (to keep it), then start:
    ```sh
    OLLAMA_MODEL=qwen3:4b docker compose up -d
    ```
-   The index does not depend on the LLM: the indexer runs on every start with
-   the same embedding model, so the index content stays the same. Only a new
-   `EMBEDDING_MODEL` gives a different index (a new collection for that model).
+   The model is pulled at start. The index does not depend on the LLM: the
+   indexer runs on every start with the same embedding model, so the index
+   content stays the same. A new `EMBEDDING_MODEL` works the same way and gives
+   a different index (built again into a new collection for that model).
 2. **Send the same example messages** with each model and compare the fields
    `summary`, `summary_replaced` and `answer`:
    ```sh
@@ -212,8 +205,8 @@ pip install -r requirements-dev.txt
 pytest -m "not integration"
 ```
 
-Unit tests need no Ollama. The integration tests use a running Ollama and a
-local index, and are skipped when Ollama is not reachable:
+374 unit tests, which need no Ollama, and 24 integration tests, which use a
+running Ollama and a local index and are skipped when Ollama is not reachable:
 
 ```sh
 export OLLAMA_BASE_URL=http://127.0.0.1:11434 CHROMA_DIR=.chroma_local
