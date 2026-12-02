@@ -8,10 +8,9 @@ Every component should be easy to read, explain and review.
 
 ## Context files
 Read at the start of every session:
-1. REQUIREMENTS.md – what the system must do
+1. README.md – what the system does; the task table maps each requirement
 2. STATUS.md – current state and next step
 3. REASONING.md – engineering decisions
-4. PLAN.md – specification of each step
 
 ## Rules
 - Everything runs locally. No cloud or paid AI APIs.
@@ -26,8 +25,7 @@ Read at the start of every session:
   and `docker compose up` works.
 
 ## Permissions
-- Without asking: app/, tests/, STATUS.md, REASONING.md, the v1 and Rebuild
-  columns in REQUIREMENTS.md
+- Without asking: app/, tests/, STATUS.md, REASONING.md
 - Ask first: requirements.txt, compose.yaml, .env.example, README.md, n8n/, documents/
 - Never: rewrite git history, push, delete files (except deletions listed in an
   approved step plan)
@@ -67,7 +65,7 @@ Ask instead of guessing.
 5. From Step 7 on, only fix wrong or unsafe answers, anything that breaks the
    demo or the docker compose setup, anything that prevents the system from
    running on other hardware or with a different model, and gaps in the
-   requirements listed in REQUIREMENTS.md; record every other weakness as a
+   requirements listed in the README task table; record every other weakness as a
    known limitation in REASONING.md instead of adding new logic.
 
 ## Workflow
@@ -76,8 +74,7 @@ Ask instead of guessing.
 3. Implement and run the tests. Failures of old RAG modules caused by the new
    documents are reported, not fixed.
 4. Summarise what was done and why.
-5. Update STATUS.md and REASONING.md; mark verified items in the Rebuild column
-   of REQUIREMENTS.md.
+5. Update STATUS.md and REASONING.md.
 6. After approval, commit the step.
 
 Whenever something is deferred to a later step, record it immediately as an

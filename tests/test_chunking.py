@@ -277,7 +277,7 @@ def test_no_warning_for_the_real_documents(caplog: pytest.LogCaptureFixture) -> 
     assert not caplog.records
 
 
-# --- acceptance (PLAN.md, Step 2) -------------------------------------------
+# --- acceptance (Step 2) ----------------------------------------------------
 
 def test_restart_limit_table_is_in_troubleshooting_4_2(chunks: list[Chunk]) -> None:
     [chunk] = find(chunks, "troubleshooting.pdf", "4.2", SECTION)

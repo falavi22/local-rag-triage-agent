@@ -58,7 +58,7 @@ def test_inside_any_uses_the_centre() -> None:
     assert not inside_any((10.0, 10.0, 20.0, 20.0), [])
 
 
-# --- acceptance (PLAN.md, Step 1) -----------------------------------------
+# --- acceptance (Step 1) --------------------------------------------------
 
 def test_all_documents_are_extracted(documents: dict[str, Document]) -> None:
     assert set(documents) == set(EXPECTED_TABLES_PER_PAGE)
