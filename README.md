@@ -30,7 +30,10 @@ needed for overrides, such as a larger model or other ports (see
 Then open:
 - n8n: http://localhost:5678. On the first visit n8n asks you to create an owner
   account (local only, any email and password). The workflow "RAG Triage Agent"
-  is already imported and active.
+  is already imported and active. It is imported from `n8n/` on every start of
+  the n8n container; after changing the workflow file, run
+  `docker compose restart n8n` (`docker compose up --build` does not restart n8n
+  for a workflow change).
 - Mailpit (the local inbox): http://localhost:8025
 - API docs: http://localhost:8000/docs
 
@@ -117,6 +120,43 @@ OLLAMA_MODEL=qwen3:4b docker compose up -d
 The model is pulled at start. A new `EMBEDDING_MODEL` works the same way; the
 index is built again into a new collection for that model. Put the setting in
 `.env` to keep it.
+
+### Comparing models on another machine
+
+1. **Set the model** inline or in `.env`, then start:
+   ```sh
+   OLLAMA_MODEL=qwen3:4b docker compose up -d
+   ```
+   The index does not depend on the LLM: the indexer runs on every start with
+   the same embedding model, so the index content stays the same. Only a new
+   `EMBEDDING_MODEL` gives a different index (a new collection for that model).
+2. **Send the same example messages** with each model and compare the fields
+   `summary`, `summary_replaced` and `answer`:
+   ```sh
+   for m in "Error E-404 at sensor 3: temperature exceeded" \
+            "The conveyor motor vibration has shown 8 mm/s for about 20 seconds. Can I keep running the belt?" \
+            "The display says the calibration date has expired. Is this urgent?" \
+            "Error E-999 at sensor 3"; do
+     curl -s -X POST http://localhost:8000/query -H 'Content-Type: application/json' \
+       -d "{\"question\": \"$m\"}"; echo
+   done
+   ```
+   `error_codes`, `routing_priority`, `routing_reason` and `procedures` must
+   stay the same with every model, because Python decides them from the
+   documents. Only the LLM text may change.
+3. **Run the full evaluation inside Docker**, without a local Python setup.
+   Ollama is not published by `compose.yaml` and `eval/` is not in the image,
+   so the command mounts `eval/` into a container on the compose network (the
+   stack must have been started once, so the index exists):
+   ```sh
+   OLLAMA_MODEL=qwen3:4b docker compose run --rm -v "$PWD/eval:/project/eval" rag-index \
+     sh -c "mkdir -p eval/runs && python -m app.rag.evaluate answers --review eval/runs/review.md && python -m app.rag.evaluate summary --review eval/runs/review.md --results eval/runs/results.md && python -m app.rag.evaluate triage --review eval/runs/review_triage.md --metrics eval/runs/metrics_triage.md"
+   ```
+   The results are in `eval/runs/`: `results.md` (the `/query` checks) and
+   `metrics_triage.md` (the triage metrics); `review.md` and
+   `review_triage.md` show every answer and the run configuration. Compare
+   them with `eval/results.md`. The files are written by the container's root
+   user.
 
 ## Ports
 
