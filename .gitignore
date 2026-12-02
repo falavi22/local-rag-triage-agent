@@ -9,3 +9,7 @@ Dockerfile.local
 compose.original.yaml
 compose.delivery.yaml
 n8n/triage-workflow.json
+.venv/
+compose.override.yaml
+.chroma_local/
+eval/runs/

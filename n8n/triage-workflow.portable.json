@@ -12,48 +12,38 @@
       "typeVersion": 2.2,
       "position": [
         -1200,
-        -240
+        0
       ],
-      "id": "e574e3e3-fef1-4359-b4f7-3533095eabee",
-      "name": "Webhook",
+      "id": "40f9852e-bdec-5d8d-8239-7ac2ed9617f8",
+      "name": "Incoming message",
       "webhookId": "3c7dc19a-2f20-402c-8ff3-f1c24767c3a2"
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "http://rag-api-v2:8000/triage",
+        "url": "http://rag-api-v2:8000/query",
         "sendBody": true,
         "bodyParameters": {
           "parameters": [
             {
-              "name": "message",
+              "name": "question",
               "value": "={{ $json.body.message }}"
             }
           ]
         },
-        "options": {}
+        "options": {
+          "timeout": 600000
+        }
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        -992,
-        -240
+        -980,
+        0
       ],
-      "id": "1cb333af-85a1-4355-907c-a271ceea65b5",
-      "name": "HTTP Request"
-    },
-    {
-      "parameters": {
-        "options": {}
-      },
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.5,
-      "position": [
-        -800,
-        -640
-      ],
-      "id": "8e13ddad-a4ea-41c1-88c8-7c4029925322",
-      "name": "Respond to Webhook"
+      "id": "dfe74eea-5291-5196-9f8f-1ce407896ad9",
+      "name": "Query RAG API",
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -69,13 +59,13 @@
                 },
                 "conditions": [
                   {
-                    "leftValue": "={{ $json.priority }}",
+                    "id": "9607340a-5e28-5bae-8c00-3897a3f377fa",
+                    "leftValue": "={{ $json.routing_priority }}",
                     "rightValue": "Routine",
                     "operator": {
                       "type": "string",
                       "operation": "equals"
-                    },
-                    "id": "d31dc2e1-a6f4-43df-a26f-388b723ee340"
+                    }
                   }
                 ],
                 "combinator": "and"
@@ -93,13 +83,12 @@
                 },
                 "conditions": [
                   {
-                    "id": "2f5f01d2-5a4a-4e45-a031-75e3285d80cb",
-                    "leftValue": "={{ $json.priority }}",
+                    "id": "e4f58933-d955-5bc4-945a-f42f0ef0d60e",
+                    "leftValue": "={{ $json.routing_priority }}",
                     "rightValue": "Critical",
                     "operator": {
                       "type": "string",
-                      "operation": "equals",
-                      "name": "filter.operator.equals"
+                      "operation": "equals"
                     }
                   }
                 ],
@@ -117,160 +106,769 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.5,
       "position": [
-        -816,
-        -256
+        -760,
+        -100
       ],
-      "id": "f10471fc-f6e1-42c4-ba1b-31d729f10d9a",
-      "name": "Switch"
+      "id": "42148cb1-356f-5511-876d-69602ad7c993",
+      "name": "Route by routing priority"
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        180,
+        0
+      ],
+      "id": "bfdf5119-f8e1-5e25-af0f-5082109ea90c",
+      "name": "Respond with route and result"
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "3561f109-235b-4712-a14a-805635b0328c",
-              "name": "workflow_action",
-              "value": "urgent_escalation",
+              "id": "b655435a-77ad-5b75-a573-ff1cca39c943",
+              "name": "route",
+              "value": "routine",
+              "type": "string"
+            },
+            {
+              "id": "e64e63e4-ec43-5c94-8629-4b03ecb89dbd",
+              "name": "workflow_status",
+              "value": "routine_ticket_prepared",
+              "type": "string"
+            },
+            {
+              "id": "1f3ea479-023f-5aa5-bc2c-0e1b30fe98ed",
+              "name": "result",
+              "value": "={{ $json }}",
+              "type": "object"
+            },
+            {
+              "id": "599fb996-4402-5609-a257-5c811d3dbb77",
+              "name": "error",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "3da06534-4b7d-5d61-987a-2da5296a7514",
+              "name": "email_to",
+              "value": "maintenance@triage.local",
+              "type": "string"
+            },
+            {
+              "id": "692adf40-734a-51f3-b108-8cf6a8ed4690",
+              "name": "email_subject",
+              "value": "=[Routine] {{ $json.error_codes.join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "07fe0827-831f-525e-9185-72df0800944e",
+              "name": "email_text",
+              "value": "=Routine error (routing priority: Routine; {{ $json.routing_reason }}).\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\n{{ $json.answer }}{{ ($json.sources || []).length ? '\\n\\nSources:\\n' + $json.sources.map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') : '' }}",
               "type": "string"
             }
           ]
         },
-        "includeOtherFields": true,
         "options": {}
       },
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        -480,
-        -240
+        -540,
+        -320
       ],
-      "id": "3561f109-235b-4712-a14a-805635b0328c",
-      "name": "Edit Fields"
+      "id": "6a33385c-17c1-5b80-a4ce-4c13a832dc07",
+      "name": "Prepare routine ticket"
+    },
+    {
+      "parameters": {
+        "fromEmail": "triage-agent@triage.local",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.email_text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -320,
+        -320
+      ],
+      "id": "9cb92f40-eeca-58ef-9a8a-e756162444ee",
+      "name": "Email maintenance team",
+      "credentials": {
+        "smtp": {
+          "id": "mailpitSmtpLocal",
+          "name": "Mailpit SMTP (local)"
+        }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "50670917-cb9f-4adf-aaf5-f005bbad84f3",
-              "name": "workflow_action",
-              "value": "routine_queue",
+              "id": "f8743d08-b499-5fdb-8e0c-a3e6a21b5f76",
+              "name": "route",
+              "value": "={{ $('Prepare routine ticket').first().json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "555eaf97-64c2-55c3-bf0a-d79bba1514b3",
+              "name": "workflow_status",
+              "value": "={{ $('Prepare routine ticket').first().json.workflow_status }}",
+              "type": "string"
+            },
+            {
+              "id": "3dd19607-5238-5191-9bd3-54ed64c5f312",
+              "name": "notification_status",
+              "value": "sent",
+              "type": "string"
+            },
+            {
+              "id": "469a1daf-cfb3-55ca-8724-1c8c6d6b42d2",
+              "name": "result",
+              "value": "={{ $('Prepare routine ticket').first().json.result }}",
+              "type": "object"
+            },
+            {
+              "id": "47f70796-a6f4-5777-a8c0-d39d868f59e1",
+              "name": "error",
+              "value": "={{ $('Prepare routine ticket').first().json.error }}",
               "type": "string"
             }
           ]
         },
-        "includeOtherFields": true,
         "options": {}
       },
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        -464,
-        -496
+        -80,
+        -380
       ],
-      "id": "50670917-cb9f-4adf-aaf5-f005bbad84f3",
-      "name": "Edit Fields1"
+      "id": "71de7f41-6aae-5536-8682-baa409341ad4",
+      "name": "Mark routine email sent"
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "9435fe1a-4e55-4fce-b310-f96ad2cf785d",
-              "name": "workflow_action",
+              "id": "f8743d08-b499-5fdb-8e0c-a3e6a21b5f76",
+              "name": "route",
+              "value": "={{ $('Prepare routine ticket').first().json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "555eaf97-64c2-55c3-bf0a-d79bba1514b3",
+              "name": "workflow_status",
+              "value": "={{ $('Prepare routine ticket').first().json.workflow_status }}",
+              "type": "string"
+            },
+            {
+              "id": "d4bfcdcc-e313-519c-85e3-513a6ee56cfa",
+              "name": "notification_status",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "469a1daf-cfb3-55ca-8724-1c8c6d6b42d2",
+              "name": "result",
+              "value": "={{ $('Prepare routine ticket').first().json.result }}",
+              "type": "object"
+            },
+            {
+              "id": "47f70796-a6f4-5777-a8c0-d39d868f59e1",
+              "name": "error",
+              "value": "={{ $('Prepare routine ticket').first().json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        -260
+      ],
+      "id": "0e387343-1c24-5753-a213-175fcbbd7442",
+      "name": "Mark routine email failed"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b174f6b6-1d2e-52d7-8e80-14f45359d679",
+              "name": "route",
+              "value": "critical",
+              "type": "string"
+            },
+            {
+              "id": "a3c96638-61a7-5555-b5ed-a562312c8ac6",
+              "name": "workflow_status",
+              "value": "critical_escalation_prepared",
+              "type": "string"
+            },
+            {
+              "id": "1f3ea479-023f-5aa5-bc2c-0e1b30fe98ed",
+              "name": "result",
+              "value": "={{ $json }}",
+              "type": "object"
+            },
+            {
+              "id": "599fb996-4402-5609-a257-5c811d3dbb77",
+              "name": "error",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "f8e64bc2-9c5e-5e2a-a2bb-b1cc47409ef9",
+              "name": "email_to",
+              "value": "shift-supervisor@triage.local",
+              "type": "string"
+            },
+            {
+              "id": "80b543cc-0dd5-5449-8dd4-c88a7a0b782c",
+              "name": "email_subject",
+              "value": "=[Critical] {{ $json.error_codes.join(', ') }} – report within the documented deadline",
+              "type": "string"
+            },
+            {
+              "id": "b997a5da-615a-5874-91fc-db1e382f5d38",
+              "name": "email_text",
+              "value": "=CRITICAL error (routing priority: Critical; {{ $json.routing_reason }}).\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\n{{ $json.answer }}{{ ($json.sources || []).length ? '\\n\\nSources:\\n' + $json.sources.map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') : '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -540,
+        0
+      ],
+      "id": "4f0bbb6e-1793-5903-a915-9f4c1ff63021",
+      "name": "Prepare critical escalation"
+    },
+    {
+      "parameters": {
+        "fromEmail": "triage-agent@triage.local",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.email_text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -320,
+        0
+      ],
+      "id": "e78a2941-027b-5bb2-811f-77396f33d82e",
+      "name": "Email shift supervisor",
+      "credentials": {
+        "smtp": {
+          "id": "mailpitSmtpLocal",
+          "name": "Mailpit SMTP (local)"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "23bbf40c-609e-56eb-9cc5-761d5f50dc41",
+              "name": "route",
+              "value": "={{ $('Prepare critical escalation').first().json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "84927d98-718e-5c24-b66d-b9fb31f8831a",
+              "name": "workflow_status",
+              "value": "={{ $('Prepare critical escalation').first().json.workflow_status }}",
+              "type": "string"
+            },
+            {
+              "id": "3dd19607-5238-5191-9bd3-54ed64c5f312",
+              "name": "notification_status",
+              "value": "sent",
+              "type": "string"
+            },
+            {
+              "id": "c3742194-6318-5992-af47-4d407f1e4356",
+              "name": "result",
+              "value": "={{ $('Prepare critical escalation').first().json.result }}",
+              "type": "object"
+            },
+            {
+              "id": "4d9d5860-91e1-521d-98c3-4c83be9bdd8a",
+              "name": "error",
+              "value": "={{ $('Prepare critical escalation').first().json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        -60
+      ],
+      "id": "e831ae7c-87b9-5cb4-8f2f-7efb6f78feb7",
+      "name": "Mark critical email sent"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "23bbf40c-609e-56eb-9cc5-761d5f50dc41",
+              "name": "route",
+              "value": "={{ $('Prepare critical escalation').first().json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "84927d98-718e-5c24-b66d-b9fb31f8831a",
+              "name": "workflow_status",
+              "value": "={{ $('Prepare critical escalation').first().json.workflow_status }}",
+              "type": "string"
+            },
+            {
+              "id": "d4bfcdcc-e313-519c-85e3-513a6ee56cfa",
+              "name": "notification_status",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "c3742194-6318-5992-af47-4d407f1e4356",
+              "name": "result",
+              "value": "={{ $('Prepare critical escalation').first().json.result }}",
+              "type": "object"
+            },
+            {
+              "id": "4d9d5860-91e1-521d-98c3-4c83be9bdd8a",
+              "name": "error",
+              "value": "={{ $('Prepare critical escalation').first().json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        60
+      ],
+      "id": "862c7df3-b4a7-5a60-9688-ccc96f33c15f",
+      "name": "Mark critical email failed"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "050f2b46-6fe0-59f8-89c0-649792d588ba",
+              "name": "route",
               "value": "manual_review",
               "type": "string"
+            },
+            {
+              "id": "68f55315-0891-59cf-86be-6808b3f2dfba",
+              "name": "workflow_status",
+              "value": "={{ $json.error ? 'api_error' : 'manual_review_required' }}",
+              "type": "string"
+            },
+            {
+              "id": "895c9bf2-d844-5b8d-a19c-c8f3c2ae7fdf",
+              "name": "result",
+              "value": "={{ $json.error ? {} : $json }}",
+              "type": "object"
+            },
+            {
+              "id": "61b7be51-5a08-5591-88de-f92af694cc08",
+              "name": "error",
+              "value": "={{ $json.error ? (typeof $json.error === 'string' ? $json.error : ($json.error.message || JSON.stringify($json.error))) : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "246aeef3-f8bd-5119-ba0d-15ee18e77f06",
+              "name": "email_to",
+              "value": "support-desk@triage.local",
+              "type": "string"
+            },
+            {
+              "id": "776aec4b-d1d8-5501-8b7f-4637f0a5a5fd",
+              "name": "email_subject",
+              "value": "=[Manual review] {{ $json.error ? 'RAG API error' : ($json.error_codes.length ? $json.error_codes.join(', ') : 'no documented error code') }}",
+              "type": "string"
+            },
+            {
+              "id": "73314dbc-1bc8-5a61-bdb8-173c3e5f23af",
+              "name": "email_text",
+              "value": "=Manual review required: {{ $json.error ? 'RAG API error: ' + (typeof $json.error === 'string' ? $json.error : ($json.error.message || JSON.stringify($json.error))) : $json.routing_reason }}.\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}{{ $json.error ? '' : '\\n\\n' + $json.answer }}{{ !$json.error && ($json.sources || []).length ? '\\n\\nSources:\\n' + $json.sources.map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') : '' }}",
+              "type": "string"
             }
           ]
         },
-        "includeOtherFields": true,
         "options": {}
       },
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        -480,
-        32
+        -540,
+        320
       ],
-      "id": "9435fe1a-4e55-4fce-b310-f96ad2cf785d",
-      "name": "Edit Fields2"
+      "id": "8308e931-9758-5f36-8484-796de557162c",
+      "name": "Prepare manual review"
+    },
+    {
+      "parameters": {
+        "fromEmail": "triage-agent@triage.local",
+        "toEmail": "={{ $json.email_to }}",
+        "subject": "={{ $json.email_subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.email_text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -320,
+        320
+      ],
+      "id": "dbdf9524-d712-5e4f-b4d2-0589475788df",
+      "name": "Email support desk",
+      "credentials": {
+        "smtp": {
+          "id": "mailpitSmtpLocal",
+          "name": "Mailpit SMTP (local)"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "46a7655a-03bb-5811-b9dc-e085e916579f",
+              "name": "route",
+              "value": "={{ $('Prepare manual review').first().json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "173fad46-92a9-579d-889d-a5782d9e429f",
+              "name": "workflow_status",
+              "value": "={{ $('Prepare manual review').first().json.workflow_status }}",
+              "type": "string"
+            },
+            {
+              "id": "3dd19607-5238-5191-9bd3-54ed64c5f312",
+              "name": "notification_status",
+              "value": "sent",
+              "type": "string"
+            },
+            {
+              "id": "15f7e042-f2c8-5a43-9569-2dd2a55b1cf8",
+              "name": "result",
+              "value": "={{ $('Prepare manual review').first().json.result }}",
+              "type": "object"
+            },
+            {
+              "id": "50aee991-797f-5da1-b5e0-d2f6b2a53f0e",
+              "name": "error",
+              "value": "={{ $('Prepare manual review').first().json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        260
+      ],
+      "id": "bfedae7f-8dc4-5635-afe8-c353aee4b1f4",
+      "name": "Mark manual review email sent"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "46a7655a-03bb-5811-b9dc-e085e916579f",
+              "name": "route",
+              "value": "={{ $('Prepare manual review').first().json.route }}",
+              "type": "string"
+            },
+            {
+              "id": "173fad46-92a9-579d-889d-a5782d9e429f",
+              "name": "workflow_status",
+              "value": "={{ $('Prepare manual review').first().json.workflow_status }}",
+              "type": "string"
+            },
+            {
+              "id": "d4bfcdcc-e313-519c-85e3-513a6ee56cfa",
+              "name": "notification_status",
+              "value": "failed",
+              "type": "string"
+            },
+            {
+              "id": "15f7e042-f2c8-5a43-9569-2dd2a55b1cf8",
+              "name": "result",
+              "value": "={{ $('Prepare manual review').first().json.result }}",
+              "type": "object"
+            },
+            {
+              "id": "50aee991-797f-5da1-b5e0-d2f6b2a53f0e",
+              "name": "error",
+              "value": "={{ $('Prepare manual review').first().json.error }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        380
+      ],
+      "id": "1cd8aaed-d346-5de6-a888-7eb29452765a",
+      "name": "Mark manual review email failed"
     }
   ],
   "connections": {
-    "Webhook": {
+    "Incoming message": {
       "main": [
         [
           {
-            "node": "HTTP Request",
+            "node": "Query RAG API",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "HTTP Request": {
+    "Query RAG API": {
       "main": [
         [
           {
-            "node": "Switch",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Switch": {
-      "main": [
-        [
-          {
-            "node": "Edit Fields1",
+            "node": "Route by routing priority",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Edit Fields",
+            "node": "Prepare manual review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by routing priority": {
+      "main": [
+        [
+          {
+            "node": "Prepare routine ticket",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Edit Fields2",
+            "node": "Prepare critical escalation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare manual review",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Edit Fields": {
+    "Prepare routine ticket": {
       "main": [
         [
           {
-            "node": "Respond to Webhook",
+            "node": "Email maintenance team",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Edit Fields1": {
+    "Email maintenance team": {
       "main": [
         [
           {
-            "node": "Respond to Webhook",
+            "node": "Mark routine email sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark routine email failed",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Edit Fields2": {
+    "Mark routine email sent": {
       "main": [
         [
           {
-            "node": "Respond to Webhook",
+            "node": "Respond with route and result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark routine email failed": {
+      "main": [
+        [
+          {
+            "node": "Respond with route and result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare critical escalation": {
+      "main": [
+        [
+          {
+            "node": "Email shift supervisor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email shift supervisor": {
+      "main": [
+        [
+          {
+            "node": "Mark critical email sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark critical email failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark critical email sent": {
+      "main": [
+        [
+          {
+            "node": "Respond with route and result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark critical email failed": {
+      "main": [
+        [
+          {
+            "node": "Respond with route and result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare manual review": {
+      "main": [
+        [
+          {
+            "node": "Email support desk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email support desk": {
+      "main": [
+        [
+          {
+            "node": "Mark manual review email sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark manual review email failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark manual review email sent": {
+      "main": [
+        [
+          {
+            "node": "Respond with route and result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark manual review email failed": {
+      "main": [
+        [
+          {
+            "node": "Respond with route and result",
             "type": "main",
             "index": 0
           }

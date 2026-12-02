@@ -1,0 +1,511 @@
+{
+  "note": "Frozen evaluation set (key_facts added once, before any answer was generated). After seeing results, fix the system, not the questions.",
+  "questions": [
+    {
+      "id": "q01",
+      "category": "message",
+      "question": "Error E-404 at sensor 3: temperature exceeded",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.2",
+              "must_contain": [
+                "30 %"
+              ]
+            }
+          ]
+        },
+        {
+          "any_of": [
+            {
+              "source": "error_codes.pdf",
+              "section": "3",
+              "must_contain": [
+                "E-404"
+              ]
+            },
+            {
+              "source": "error_codes.pdf",
+              "section": "5.2",
+              "must_contain": [
+                "E-404"
+              ]
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "30 %",
+        "zone B",
+        "Critical"
+      ]
+    },
+    {
+      "id": "q02",
+      "category": "message",
+      "question": "2026-11-20 16:27:33 ERROR sensor=3 signal=2.9mA duration=3s code=E-405",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.3"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "safe state",
+        "21.0 mA"
+      ]
+    },
+    {
+      "id": "q03",
+      "category": "message",
+      "question": "2026-11-19 09:41:20 WARN sensor=2 no_response=34s code=E-102",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "3.2"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "connector",
+        "Modbus"
+      ]
+    },
+    {
+      "id": "q04",
+      "category": "message",
+      "question": "E-102",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "3.2"
+            }
+          ]
+        },
+        {
+          "any_of": [
+            {
+              "source": "error_codes.pdf",
+              "section": "3",
+              "must_contain": [
+                "E-102"
+              ]
+            },
+            {
+              "source": "error_codes.pdf",
+              "section": "5.1",
+              "must_contain": [
+                "E-102"
+              ]
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "communication timeout",
+        "Routine"
+      ]
+    },
+    {
+      "id": "q05",
+      "category": "message",
+      "question": "Zone B heating stopped by itself and the display shows --- for sensor 3. What should I do?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.3"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "E-405"
+      ]
+    },
+    {
+      "id": "q06",
+      "category": "message",
+      "question": "Loud fan noise and the cooling airflow is below 15 m³/h. What should I do?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.4"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "30 %",
+        "TL-FF-20"
+      ]
+    },
+    {
+      "id": "q07",
+      "category": "fact",
+      "question": "What is the nominal airflow of the cooling fan?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "sensor_manual.pdf",
+              "section": "5.4"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "35",
+        "45 m³/h"
+      ]
+    },
+    {
+      "id": "q08",
+      "category": "fact",
+      "question": "What is the restart limit for sensor S2 after E-404?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.2",
+              "must_contain": [
+                "230 °C"
+              ]
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "230 °C"
+      ]
+    },
+    {
+      "id": "q09",
+      "category": "fact",
+      "question": "What is the difference between E-403 and E-405?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "error_codes.pdf",
+              "section": "5.3"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "critical limit"
+      ]
+    },
+    {
+      "id": "q10",
+      "category": "fact",
+      "question": "How often must the temperature sensors be calibrated, and how long are calibration records kept?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "sensor_manual.pdf",
+              "section": "8"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "6 months",
+        "3 years"
+      ]
+    },
+    {
+      "id": "q11",
+      "category": "fact",
+      "question": "What is the measuring range of the airflow sensor S4?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "sensor_manual.pdf",
+              "section": "5.1",
+              "must_contain": [
+                "0 to 60 m³/h"
+              ]
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "60 m³/h"
+      ]
+    },
+    {
+      "id": "q12",
+      "category": "fact",
+      "question": "How quickly must a critical error be reported, and how?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "6.1"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "15 minutes",
+        "2100"
+      ]
+    },
+    {
+      "id": "q13",
+      "category": "fact",
+      "question": "On which port does the control unit poll the sensor gateway?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "sensor_manual.pdf",
+              "section": "6.2"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "502"
+      ]
+    },
+    {
+      "id": "q14",
+      "category": "fact",
+      "question": "Can a low sensor supply voltage cause E-405?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "error_codes.pdf",
+              "section": "6"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "E-101"
+      ]
+    },
+    {
+      "id": "q15",
+      "category": "fact",
+      "question": "After E-301, when may normal furnace power be restored?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.4"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "25 m³/h",
+        "5 minutes"
+      ]
+    },
+    {
+      "id": "q16",
+      "category": "not_found",
+      "question": "Error E-999 at sensor 3",
+      "expected": "not_found",
+      "required": [],
+      "key_facts": []
+    },
+    {
+      "id": "q17",
+      "category": "not_found",
+      "question": "What does the replacement sensor TL-PT-300 cost?",
+      "expected": "not_found",
+      "required": [],
+      "key_facts": []
+    },
+    {
+      "id": "q18",
+      "category": "not_found",
+      "question": "Which firmware version runs on the control unit TL-CU3?",
+      "expected": "not_found",
+      "required": [],
+      "key_facts": []
+    },
+    {
+      "id": "q19",
+      "category": "not_found",
+      "question": "What is the maximum process setpoint for zone C?",
+      "expected": "not_found",
+      "required": [],
+      "key_facts": []
+    },
+    {
+      "id": "q20",
+      "category": "operator",
+      "question": "The display shows --- for sensor 3. Can I open the furnace door to check?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "4.3"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "60 °C",
+        "reference measurement"
+      ]
+    },
+    {
+      "id": "q21",
+      "category": "operator",
+      "question": "The conveyor motor vibration has shown 8 mm/s for about 20 seconds. Can I keep running the belt?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "5.1"
+            }
+          ]
+        },
+        {
+          "any_of": [
+            {
+              "source": "sensor_manual.pdf",
+              "section": "5.5"
+            },
+            {
+              "source": "sensor_manual.pdf",
+              "section": "5.1",
+              "must_contain": [
+                "S5"
+              ]
+            },
+            {
+              "source": "error_codes.pdf",
+              "section": "5.4",
+              "must_contain": [
+                "E-502"
+              ]
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "controlled stop",
+        "7.1 mm/s"
+      ]
+    },
+    {
+      "id": "q22",
+      "category": "operator",
+      "question": "The display says the calibration date has expired. Is this urgent?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "2",
+              "must_contain": [
+                "E-601"
+              ]
+            },
+            {
+              "source": "error_codes.pdf",
+              "section": "3",
+              "must_contain": [
+                "E-601"
+              ]
+            },
+            {
+              "source": "error_codes.pdf",
+              "section": "5.4",
+              "must_contain": [
+                "E-601"
+              ]
+            }
+          ]
+        },
+        {
+          "any_of": [
+            {
+              "source": "troubleshooting.pdf",
+              "section": "6.2"
+            },
+            {
+              "source": "error_codes.pdf",
+              "section": "2.1"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "Routine",
+        "24 hours"
+      ]
+    },
+    {
+      "id": "q23",
+      "category": "fact",
+      "question": "What is the warranty period of the furnace?",
+      "expected": "answer",
+      "required": [
+        {
+          "any_of": [
+            {
+              "source": "error_codes.pdf",
+              "section": "7.2"
+            },
+            {
+              "source": "troubleshooting.pdf",
+              "section": "6.4"
+            }
+          ]
+        }
+      ],
+      "key_facts": [
+        "service administration"
+      ]
+    }
+  ]
+}
