@@ -20,7 +20,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 3 | Indexing | done |
 | 4 | Retrieval | done |
 | 5 | Answer generation and evaluation | done |
-| 6 | Triage | in progress |
+| 6 | Triage | done |
 | 7 | Integration (API, n8n), removal of old RAG modules | open |
 | 8 | Tests, README, `docker compose up` | open |
 
@@ -103,7 +103,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   recorded under "Open questions".
 - Tests: 228 passed with Ollama (212 fast, 16 integration).
 
-### Step 6 – Triage (in progress)
+### Step 6 – Triage
 - app/rag/rules.py: documented rules parsed from the indexed chunks, each with its
   source: priority per code (Error Code Reference 3), required handling per
   priority (2.1), procedure per code (code-named Troubleshooting section),
@@ -214,9 +214,16 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   q01, q02, q05, q09, q21 (guard). Remaining triage issues q06, q15, q20 are
   known limitations of the small model (REASONING.md); q12, q14, q23 as before.
   Round-1 counts are in git history (commit c38fd9e, eval/results_triage.md).
-- Finding in the /query rerun: q03, q04, q22 end with ":" and the announced
-  steps are missing. Cause investigated (see Open questions); not fixed yet.
-- Tests: 321 passed with Ollama (301 fast, 20 integration).
+- Finding in the /query rerun: q03, q04, q22 ended with ":" and the announced
+  steps were missing. Cause: the "answer" string of the complete JSON reply
+  itself ended with ":". Fix: "steps" array in the JSON schema, rendered as a
+  numbered list below the answer (REASONING.md, "Step 6: steps array").
+  Rerun eval/review_step6_steps.md (automatic checks only, no manual review):
+  q03, q04, q22 complete; 4/4 not found, 18/19 answered, key facts missing
+  6/19, 0 unsupported numbers. Steps sometimes appear twice (q03, q22): known
+  limitation. A triage check run after the change: no summary contains steps,
+  guard fallback 1/18 (q21), key facts 30/32 (output) and 21/32 (summary).
+- Tests: 326 passed with Ollama (306 fast, 20 integration).
 - Mistake during implementation: tests/test_triage.py (v1 tests) was
   overwritten by the new tests and restored from git at once; the new tests
   are in tests/test_rag_triage.py.
@@ -226,15 +233,6 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
   To be resolved in Step 7.
-- Step 6: cut-off /query answers (q03, q04, q22 end with ":"). Cause: the raw
-  Ollama reply is complete, valid JSON and the "answer" string itself ends with
-  ":"; nothing is lost in parsing or by the context/output length. The model
-  closes the string where it would start a list. Likely mechanism (not
-  verified): with the JSON-schema output a line break inside a string must be
-  written as "\n", and the model chooses the closing quote instead; in q03 the
-  reply has a blank line right after the closing quote. Reproduced for q03 and
-  q22; q04 was complete in a separate call (run-to-run variation). Fix to be
-  decided by the user.
 - Step 7: ollama-init in compose.yaml pulls a fixed embedding model
   (qwen3-embedding:0.6b). It must pull the model from EMBEDDING_MODEL, so the
   embedding model is configurable end to end.
@@ -251,10 +249,6 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   above).
 - Step 7: the API test for the priority checks the field documented_priority,
   not the LLM text (/query answers may omit the priority, REASONING.md).
-- Step 6: LLM-assisted review (by the user) of the 12 changed rows in
-  eval/review_triage.md (triage run 2) and of the 12 changed rows in
-  eval/review_step6.md (/query); then `summary --review ... --results ...` for
-  both files.
 - Step 8: README known limitation: triage summaries of the small model (q05,
   q06 retell steps, q06 distorts a condition, q15 wrong section, q20 states a
   temperature the documents do not give); no further summary tuning
@@ -262,6 +256,9 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 8: q14 known limitation: the triage summary says a low supply voltage
   can cause E-405; true per Error Code Reference 6, but that section is not
   cited. README.
+- Step 8: README known limitation: /query answers may repeat the steps in the
+  answer text (q03, q22) and can contradict the priority (q22 "urgent" for a
+  Routine error; /query has no guard).
 - Step 8: tidy eval/ for delivery: keep the current files (questions, current
   results, metrics, current review files) at the top level; move older rounds
   (Step 5 review and notes, round-1 and round-2 notes) to eval/archive/; merge

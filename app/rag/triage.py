@@ -97,6 +97,7 @@ Rules:
 - The FACTS were determined from the documentation and are correct. Never
   contradict them and never compare numbers yourself.
 - Answer in English.
+- Leave "steps" empty; the procedure is shown separately.
 - In "sources", list the numbers of the excerpts you used.
 - If the excerpts do not contain the answer, set "found" to false and leave
   "answer" empty."""

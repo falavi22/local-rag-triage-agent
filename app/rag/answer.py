@@ -1,7 +1,10 @@
 """Step 5 – Answer generation: the LLM answers only from retrieved chunks.
 
 - The LLM (OLLAMA_MODEL) gets numbered excerpts and returns JSON:
-  {"found": bool, "answer": str, "sources": [excerpt numbers]}.
+  {"found": bool, "answer": str, "steps": [str], "sources": [excerpt numbers]}.
+  Procedure steps go into "steps" and are rendered as a numbered list below the
+  answer text: with the JSON-schema output the model ended "answer" with ":"
+  where a list should start (Step 6: q03, q04, q22), so a list needs its own field.
 - Citations (document, page, section) are built from the metadata of the cited
   excerpts. The LLM only picks numbers; invalid numbers are dropped. If the LLM
   says found but cites no valid number, all excerpts are cited. An uncited
@@ -58,6 +61,8 @@ Rules:
 - Include every safety precaution and every "do not" step of the procedure
   that applies, before the other steps.
 - Be concise. Answer in English.
+- Put the steps of a procedure in "steps", one step per entry, in order, and
+  the rest of the answer in "answer". Leave "steps" empty if there are none.
 - In "sources", list the numbers of the excerpts you used.
 - If the excerpts do not contain the answer, set "found" to false and leave
   "answer" empty."""
@@ -67,9 +72,10 @@ REPLY_SCHEMA = {
     "properties": {
         "found": {"type": "boolean"},
         "answer": {"type": "string"},
+        "steps": {"type": "array", "items": {"type": "string"}},
         "sources": {"type": "array", "items": {"type": "integer"}},
     },
-    "required": ["found", "answer", "sources"],
+    "required": ["found", "answer", "steps", "sources"],
 }
 
 # (system prompt, user prompt) -> raw reply text
@@ -87,9 +93,10 @@ class Source:
 @dataclass(frozen=True)
 class Answer:
     found: bool
-    text: str
+    text: str  # the answer text, followed by the numbered steps
     sources: list[Source]
     reason: str
+    steps: list[str] = field(default_factory=list)
     excerpts: list[RetrievedChunk] = field(default_factory=list)  # passed to the LLM
     cited: list[RetrievedChunk] = field(default_factory=list)  # cited by the answer
 
@@ -127,8 +134,9 @@ def build_prompt(question: str, excerpts: list[RetrievedChunk], facts: str = "")
     return f"EXCERPTS:\n\n{numbered}\n\n{facts_part}QUESTION:\n{question}"
 
 
-def parse_reply(raw: str, excerpt_count: int) -> tuple[bool, str, list[int]] | None:
-    """(found, answer, valid excerpt numbers); None if the reply is not usable JSON."""
+def parse_reply(raw: str, excerpt_count: int) -> tuple[bool, str, list[str], list[int]] | None:
+    """(found, answer, steps, valid excerpt numbers); None if the reply is not usable
+    JSON. Steps that are not non-empty strings are dropped."""
     try:
         data = json.loads(raw)
     except (TypeError, ValueError):
@@ -136,10 +144,19 @@ def parse_reply(raw: str, excerpt_count: int) -> tuple[bool, str, list[int]] | N
     if not isinstance(data, dict) or not isinstance(data.get("found"), bool):
         return None
     answer = data.get("answer") if isinstance(data.get("answer"), str) else ""
+    steps = data.get("steps") if isinstance(data.get("steps"), list) else []
     numbers = data.get("sources") if isinstance(data.get("sources"), list) else []
     valid = [n for n in numbers if isinstance(n, int) and not isinstance(n, bool)
              and 1 <= n <= excerpt_count]
-    return data["found"], answer.strip(), list(dict.fromkeys(valid))
+    return (data["found"], answer.strip(),
+            [s.strip() for s in steps if isinstance(s, str) and s.strip()],
+            list(dict.fromkeys(valid)))
+
+
+def render_answer(answer: str, steps: list[str]) -> str:
+    """The answer text, then the steps as a numbered list."""
+    numbered = "\n".join(f"{number}. {step}" for number, step in enumerate(steps, start=1))
+    return "\n\n".join(part for part in (answer, numbered) if part)
 
 
 def to_source(chunk: RetrievedChunk) -> Source:
@@ -202,14 +219,15 @@ def answer_question(
     if reply is None:
         logger.warning("LLM reply is not valid JSON; answering 'not found'")
         return not_found(REASON_INVALID_REPLY, excerpts)
-    found, text, numbers = reply
+    found, answer_text, steps, numbers = reply
+    text = render_answer(answer_text, steps)
     if not found or not text:
         return not_found(REASON_LLM_NOT_FOUND, excerpts)
 
     cited = [excerpts[n - 1] for n in numbers]
     cited = supporting_excerpts(text, excerpts, cited) if cited else excerpts
     return Answer(found=True, text=text, sources=citations(cited), reason=REASON_ANSWERED,
-                  excerpts=excerpts, cited=cited)
+                  steps=steps, excerpts=excerpts, cited=cited)
 
 
 def main() -> None:

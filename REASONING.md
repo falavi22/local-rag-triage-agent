@@ -507,6 +507,24 @@ belt" and the guard replaced it. The small model's safety statements are not
 stable between runs; therefore priority, threshold check and procedure are
 decided in Python, and the LLM summary is only an addition.
 
+## Step 6: steps array in the /query answer
+In the /query rerun q03, q04 and q22 ended with ":" and the steps were missing.
+The raw Ollama reply was complete, valid JSON; the "answer" string itself ended
+with ":", where the model would start a list. The JSON schema now has a "steps"
+array (one step per entry); the steps are rendered as a numbered list below the
+answer text. No retry and no completeness check. The triage summary prompt asks
+for an empty "steps" (the procedure is shown verbatim); in a triage check run no
+summary contained steps.
+- Rerun (eval/review_step6_steps.md, automatic checks only, no manual review):
+  q03, q04 and q22 are complete. 4/4 not found, 18/19 answered, key facts
+  missing in 6/19 (q01, q04, q05, q14, q22, q23; 9/19 in the reviewed rerun),
+  0 unsupported numbers. The reviewed /query ratings (eval/review_step6.md) stay
+  those of the run before this change.
+- Known limitation: the model sometimes writes the steps in "answer" as well, so
+  they appear twice (q03 as a list, q22 inline). No extra logic for this.
+- q22 still calls the Routine error "urgent" / "requires immediate action"
+  (/query has no guard; the triage computes the priority).
+
 ## Known limitation: triage summaries of the small model
 After narrowing the summary prompt, qwen3:1.7b still produced in triage run 2:
 q05 and q06 retell procedure steps; q06 distorts a condition ("if the airflow is

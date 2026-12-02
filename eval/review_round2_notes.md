@@ -36,7 +36,7 @@ Remaining:
 | | correct (yes/partial/no) | complete | faithful | fully correct |
 |---|---|---|---|---|
 | Step 5 | 19 / 2 / 2 | 15 / 6 / 2 | 15 / 7 / 1 | 12 of 23 |
-| Step 6 (safety instruction, citation rule b) | 20 / 2 / 1 | 14 / 5 / 4 | 19 / 4 / 0 | 13 of 23 |
+| Step 6 (safety instruction, citation rule b) | 19 / 2 / 2 | 12 / 7 / 4 | 19 / 3 / 1 | 11 of 23 |
 
 New finding: three answers are cut off after an introduction ending with ":" (q03 "The
 following steps should be taken:", q04 "Follow these steps to resolve E-102:", q22 "The

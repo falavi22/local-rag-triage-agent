@@ -14,12 +14,15 @@ from app.rag.answer import (
     REASON_LLM_NOT_FOUND,
     REASON_NO_CHUNKS,
     REASON_UNKNOWN_CODE,
+    REPLY_SCHEMA,
+    SYSTEM_PROMPT,
     Source,
     answer_question,
     build_prompt,
     citations,
     ollama_llm,
     parse_reply,
+    render_answer,
     supporting_excerpts,
 )
 from app.rag.config import DEFAULT_LLM_MODEL, DEFAULT_NUM_CTX, load_settings
@@ -75,13 +78,19 @@ EXCERPTS = [
 
 def test_parse_reply_valid() -> None:
     raw = json.dumps({"found": True, "answer": " Reduce power. ", "sources": [2, 1, 2]})
-    assert parse_reply(raw, 3) == (True, "Reduce power.", [2, 1])
+    assert parse_reply(raw, 3) == (True, "Reduce power.", [], [2, 1])
+
+
+def test_parse_reply_steps() -> None:
+    raw = json.dumps({"found": True, "answer": "Do this:", "steps": [" Check the cable. ", "", 3, "Restart."],
+                      "sources": [1]})
+    assert parse_reply(raw, 3) == (True, "Do this:", ["Check the cable.", "Restart."], [1])
 
 
 @pytest.mark.parametrize("numbers", [[0, 4, -1], ["1", 1.5, True], []])
 def test_parse_reply_drops_invalid_numbers(numbers: list) -> None:
     raw = json.dumps({"found": True, "answer": "x", "sources": numbers})
-    assert parse_reply(raw, 3) == (True, "x", [])
+    assert parse_reply(raw, 3) == (True, "x", [], [])
 
 
 @pytest.mark.parametrize("raw", ["not json", "[1, 2]", '{"answer": "x"}', '{"found": "yes"}'])
@@ -133,6 +142,33 @@ def test_answer_adds_supporting_excerpts() -> None:
 
 
 # --- answer_question -----------------------------------------------------------
+
+def test_render_answer() -> None:
+    assert render_answer("Do this:", ["Check.", "Restart."]) == "Do this:\n\n1. Check.\n2. Restart."
+    assert render_answer("Only text.", []) == "Only text."
+    assert render_answer("", ["Check."]) == "1. Check."
+
+
+def test_steps_are_rendered_below_the_answer() -> None:
+    # Step 6: q03, q04, q22 ended with ":" and the steps were missing.
+    llm = fake_llm({"found": True, "answer": "Follow these steps to resolve E-404:",
+                    "steps": ["Reduce power to 30 %.", "Report within 15 minutes."], "sources": [1]})
+    answer = answer_question("E-404 at S3", FakeRetriever(EXCERPTS), llm, top_k=3)
+    assert answer.text == ("Follow these steps to resolve E-404:\n\n"
+                           "1. Reduce power to 30 %.\n2. Report within 15 minutes.")
+    assert answer.steps == ["Reduce power to 30 %.", "Report within 15 minutes."]
+
+
+def test_steps_only_answer_is_found() -> None:
+    llm = fake_llm({"found": True, "answer": "", "steps": ["Reduce power to 30 %."], "sources": [1]})
+    answer = answer_question("E-404 at S3", FakeRetriever(EXCERPTS), llm, top_k=3)
+    assert answer.found and answer.text == "1. Reduce power to 30 %."
+
+
+def test_schema_and_prompt_ask_for_steps() -> None:
+    assert "steps" in REPLY_SCHEMA["required"]
+    assert REPLY_SCHEMA["properties"]["steps"] == {"type": "array", "items": {"type": "string"}}
+    assert 'Put the steps of a procedure in "steps"' in SYSTEM_PROMPT
 
 def test_answer_cites_only_the_selected_excerpts() -> None:
     llm = fake_llm({"found": True, "answer": "Reduce power to 30 %.", "sources": [3, 9]})
@@ -230,7 +266,7 @@ def test_ollama_llm_request(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sent["url"] == "http://ollama.test:11434/api/chat"
     assert body["think"] is False and body["stream"] is False
     assert body["options"] == {"temperature": 0, "seed": 42, "num_ctx": 8192}
-    assert body["format"]["required"] == ["found", "answer", "sources"]
+    assert body["format"]["required"] == ["found", "answer", "steps", "sources"]
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
 
 
