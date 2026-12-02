@@ -295,5 +295,22 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   recall (REASONING.md, "Step 6: code detection").
 - Possible next step (out of scope for this rebuild): a general mechanism that
   extracts rules (thresholds, deadlines, required handling) from all documents.
-- Possible next step: LLM-based symptom matching, restricted to choosing one of
-  the codes in the symptom table (REASONING.md).
+- Step 8 (README, future work; not to implement now): verified LLM code
+  suggestion for messages without a code. The LLM reads the message and suggests
+  a likely error code; RAG retrieves the definition and conditions of that code;
+  Python checks what it can check reliably (the code exists in the documents,
+  numbers against documented limits); whether the evidence semantically matches
+  the message needs an independent check, e.g. a cross-encoder or NLI model, not
+  the same LLM confirming its own suggestion (exact method: open question). The
+  Routine route is taken only when all checks pass; everything unverified goes
+  to manual review. Example: "Sensor 2 has sent no values for 40 seconds" matches
+  no quick-reference symptom today ("Sensor does not respond") and goes to
+  "unknown". The LLM would suggest E-102; RAG retrieves its definition (Error
+  Code Reference 5.1: "No valid Modbus TCP response from a sensor for more than
+  30 seconds", Routine); Python confirms that E-102 exists and that 40 s is more
+  than 30 s; the independent check decides whether "sent no values" means "no
+  valid Modbus TCP response". Only then Routine; otherwise manual review. The
+  README states that the current design deliberately puts reliability before
+  flexibility (strict rules, unknown cases to manual review). Replaces the
+  earlier item "LLM-based symptom matching" (REASONING.md, "Step 6: code
+  detection", future work).

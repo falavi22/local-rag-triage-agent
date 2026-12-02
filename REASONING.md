@@ -409,8 +409,10 @@ Order: code in the message; threshold check; quick-reference symptom.
   would match E-301, and q21 matched E-501 and E-502 equally.
 - The strict symptom rule favours precision over recall: a symptom phrased
   differently gets no code and goes to "unknown", i.e. immediate manual review.
-- Future work: LLM-based symptom matching, restricted to choosing one of the
-  codes in the symptom table (validated in Python).
+- Future work: verified LLM code suggestion for messages without a code (LLM
+  suggests, Python and an independent semantic check verify, everything
+  unverified goes to manual review); see the Step 8 future-work item in
+  STATUS.md, "Open questions".
 
 ## Step 6: triage output
 Separate fields: codes, code source, documented priority, reason, required
