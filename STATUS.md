@@ -204,6 +204,18 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   distorted condition); q15 cites "Section 4.3" (the procedure is 4.4); q20 says
   "the temperature at S3 is 60 °C or higher", which the documents do not state
   (the temperature is unknown under E-405).
+- Review round 2 (two independent LLM-assisted reviews, Claude and ChatGPT,
+  stricter rating per cell; eval/review_round2_notes.md,
+  eval/review_round2_notes_chatgpt.md; REASONING.md "Step 6 review"):
+  triage 18/3/2 correct, 19/3/1 complete, 19/3/1 faithful, 17 of 23 all yes
+  (eval/results_triage.md); /query rerun 19/2/2, 12/7/4, 19/3/1, 11 of 23
+  (eval/results_step6.md). Agreement 22 of 23 (triage) and 19 of 23 (/query).
+  Not directly comparable (different outputs). Fixed by the Step 6 changes:
+  q01, q02, q05, q09, q21 (guard). Remaining triage issues q06, q15, q20 are
+  known limitations of the small model (REASONING.md); q12, q14, q23 as before.
+  Round-1 counts are in git history (commit c38fd9e, eval/results_triage.md).
+- Finding in the /query rerun: q03, q04, q22 end with ":" and the announced
+  steps are missing. Cause investigated (see Open questions); not fixed yet.
 - Tests: 321 passed with Ollama (301 fast, 20 integration).
 - Mistake during implementation: tests/test_triage.py (v1 tests) was
   overwritten by the new tests and restored from git at once; the new tests
@@ -214,6 +226,15 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
   routine/critical decision itself. In v1 it calls `/triage` and the API decides.
   To be resolved in Step 7.
+- Step 6: cut-off /query answers (q03, q04, q22 end with ":"). Cause: the raw
+  Ollama reply is complete, valid JSON and the "answer" string itself ends with
+  ":"; nothing is lost in parsing or by the context/output length. The model
+  closes the string where it would start a list. Likely mechanism (not
+  verified): with the JSON-schema output a line break inside a string must be
+  written as "\n", and the model chooses the closing quote instead; in q03 the
+  reply has a blank line right after the closing quote. Reproduced for q03 and
+  q22; q04 was complete in a separate call (run-to-run variation). Fix to be
+  decided by the user.
 - Step 7: ollama-init in compose.yaml pulls a fixed embedding model
   (qwen3-embedding:0.6b). It must pull the model from EMBEDDING_MODEL, so the
   embedding model is configurable end to end.
@@ -241,6 +262,11 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 - Step 8: q14 known limitation: the triage summary says a low supply voltage
   can cause E-405; true per Error Code Reference 6, but that section is not
   cited. README.
+- Step 8: tidy eval/ for delivery: keep the current files (questions, current
+  results, metrics, current review files) at the top level; move older rounds
+  (Step 5 review and notes, round-1 and round-2 notes) to eval/archive/; merge
+  the review notes into one short evaluation summary; add eval/README.md with
+  one line per file.
 - Step 8: held-out evaluation set. A fresh agent session that reads only the
   three PDFs writes 8 to 10 questions for randomly selected sections (fixed
   seed), with required items in the same format as eval/questions.json. The

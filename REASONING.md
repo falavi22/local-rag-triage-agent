@@ -478,13 +478,44 @@ whole-output figures can hide a weak summary.
   run per model: q22 was replaced by the template in the evaluation run and not
   in a separate call with the same code.
 
+## Step 6 review: method and results
+Both Step 6 review rounds use two independent LLM-assisted reviews, by models
+of other families than the answering model: Claude and ChatGPT. The review files
+hold the merged ratings, the stricter rating per cell. Round 1 (triage, first
+run): eval/review_triage_notes.md. Round 2 (after the fixes; triage run 2 and the
+/query rerun): eval/review_round2_notes.md and eval/review_round2_notes_chatgpt.md;
+the reviews agree on 22 of 23 triage rows (only q14 differs) and on 19 of 23
+/query rows (q02, q21, q22, q23; ChatGPT stricter on completeness).
+
+| run | correct (yes/partial/no) | complete | faithful | all yes |
+|---|---|---|---|---|
+| Step 5 /query | 19 / 2 / 2 | 15 / 6 / 2 | 15 / 7 / 1 | 12 of 23 |
+| Step 6 /query rerun | 19 / 2 / 2 | 12 / 7 / 4 | 19 / 3 / 1 | 11 of 23 |
+| Step 6 triage, first run | 15 / 6 / 2 | 19 / 3 / 1 | 17 / 5 / 1 | 14 of 23 |
+| Step 6 triage, after fixes | 18 / 3 / 2 | 19 / 3 / 1 | 19 / 3 / 1 | 17 of 23 |
+
+Triage and /query numbers are not directly comparable: the outputs differ (the
+triage shows computed key facts and the verbatim procedure next to a one- or
+two-sentence summary; /query is a free LLM answer), so the ratings measure two
+different output contracts, not the same model on the same task.
+
+## q21: run-to-run variation shows why safety must not depend on the LLM
+The same /query code gave the dangerous answer to q21 in Step 5 (keep running
+the belt) and a correct one in the Step 6 rerun (stop the conveyor, E-502). In
+triage run 2 the LLM summary again said "Yes, you can continue operating the
+belt" and the guard replaced it. The small model's safety statements are not
+stable between runs; therefore priority, threshold check and procedure are
+decided in Python, and the LLM summary is only an addition.
+
 ## Known limitation: triage summaries of the small model
 After narrowing the summary prompt, qwen3:1.7b still produced in triage run 2:
 q05 and q06 retell procedure steps; q06 distorts a condition ("if the airflow is
 still below 15 m³/h, report"; the procedure reports in any case); q15 cites
 "Section 4.3" (the procedure is 4.4); q20 states "the temperature at S3 is 60 °C
 or higher", which the documents do not give (under E-405 the temperature is
-unknown). There is no further summary tuning: the safety-relevant parts
+unknown). Confirmed by review round 2 (partial ratings): q06 makes the required reporting
+conditional; q15 also adds "after the cause has been resolved"; q20 asserts a
+temperature that is unknown. There is no further summary tuning: the safety-relevant parts
 (priority, threshold check, verbatim procedure, guard) are computed in Python and
 do not depend on the summary, and the guard caught the dangerous q21 summary
 ("Yes, you can continue operating the belt"). A larger model can be compared

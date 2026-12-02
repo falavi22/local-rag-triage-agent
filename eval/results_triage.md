@@ -6,9 +6,9 @@
 
 | column | yes | no | partial | reviewed |
 |---|---|---|---|---|
-| correct | 15 (65%) | 2 (9%) | 6 (26%) | 23/23 |
+| correct | 18 (78%) | 2 (9%) | 3 (13%) | 23/23 |
 | complete | 19 (83%) | 1 (4%) | 3 (13%) | 23/23 |
-| faithful | 17 (74%) | 1 (4%) | 5 (22%) | 23/23 |
+| faithful | 19 (83%) | 1 (4%) | 3 (13%) | 23/23 |
 
 Percentages are of the valid entries in each column.
 
@@ -26,6 +26,6 @@ Invalid entries: none
   - q12: 2100
   - q14: E-101
   - q23: service administration
-- Numbers with units in answers: 56 supported by the cited excerpts, 2 taken from the question, 0 unsupported
+- Numbers with units in answers: 57 supported by the cited excerpts, 2 taken from the question, 0 unsupported
   - from the question: q21: 8 mm/s, 20 s
-- Check direction: q01, q02, q05, q06, q08, q09, q14, q15, q20, q22
+- Check direction: q01, q02, q05, q06, q08, q09, q14, q15, q20, q21, q22
