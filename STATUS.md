@@ -295,17 +295,30 @@ Progress:
 - Tests: 336 passed (312 fast, 24 integration with Ollama).
 - requirements.txt: langchain-text-splitters removed (only the deleted
   app/chunking.py used it); requirements-dev.txt: PyYAML (tests/test_compose.py).
-- Next: the workflow, then the end-to-end check by the user.
+- Workflow done (not yet run): n8n/triage-workflow.portable.json rebuilt in
+  the v1 shape without the data table (16 nodes with descriptive names): HTTP
+  request to /query (error output to manual review), Switch on
+  documented_priority (fallback = manual review), per branch Prepare ->
+  Email (Mailpit) -> Mark email sent / failed -> Respond with route and result.
+  n8n/mailpit-smtp-credential.json; n8n/start-n8n.sh imports credential and
+  workflow on every start. The editor export n8n/triage-workflow.json was moved
+  out of the repository to /home/frz/n8n-exports/.
+- tests/test_workflow.py: 12 static tests (URL and body, error output, Switch
+  rules and fallback, each branch emails and records the result, every path
+  ends in the response, no data table, descriptive names, local addresses and
+  credential, start script, expressions valid JavaScript).
+- README: sending a message, routing table (documentation questions go to
+  manual review), where results can be seen (webhook response, Mailpit inbox,
+  n8n execution history).
+- Next: end-to-end check by the user (Docker), then Step 7 done.
 
 ## Open questions
-- Step 7: `docker compose up` on fresh volumes (user): pulls of
-  EMBEDDING_MODEL and OLLAMA_MODEL, index built by app.rag.index, API answers
-  /query, Mailpit UI reachable.
-- Step 7: the n8n workflow routes documented_priority "unknown" to the
-  manual-review branch (Switch fallback) that notifies a person immediately
-  (deliberate addition to the routine/critical decision). Verify
-  end to end that E-999 (q16) gives documented_priority "unknown" and the
-  manual-review route in the structured output.
+- Step 7: end-to-end check by the user on fresh volumes (`docker compose down
+  -v && docker compose up -d`): models pulled from EMBEDDING_MODEL and
+  OLLAMA_MODEL, index built by app.rag.index, credential and workflow imported
+  and published, then the webhook with q01 (critical), q22 (routine), q16 E-999
+  (manual_review), q07 (manual_review) and one message with rag-api-v2 stopped
+  (manual_review, workflow_status api_error); emails in the Mailpit inbox.
 - Step 8: README known limitation: triage summaries of the small model (q05,
   q06 retell steps, q06 distorts a condition, q15 wrong section, q20 states a
   temperature the documents do not give); no further summary tuning
@@ -316,6 +329,10 @@ Progress:
 - Step 8: README known limitation: /query answers may repeat the steps in the
   answer text (q03, q22) and can contradict the priority (q22 "urgent" for a
   Routine error; /query has no guard).
+- Step 8: README known limitation: a code in the message is not checked
+  against a value in the message ("E-404 at sensor 3, temperature 200 °C" stays
+  Critical; the LLM summary made a false comparison). REASONING.md, "Known
+  limitation: a code in the message is not checked against its value".
 - Step 8: tidy eval/ for delivery: keep the current files (questions, current
   results, metrics, current review files) at the top level; move older rounds
   (Step 5 review and notes, round-1 and round-2 notes) to eval/archive/; merge

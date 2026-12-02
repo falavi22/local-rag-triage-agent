@@ -592,3 +592,42 @@ codes); priority_per_code keeps each code's own priority.
   stays inside the compose network.
 - Every published host port has a variable with a default (RAG_PORT,
   N8N_PORT, MAILPIT_PORT) and is bound to 127.0.0.1; README "Port conflicts".
+
+## Known limitation: a code in the message is not checked against its value
+A code named in the message decides alone; the threshold check runs only when
+the message has no code. Example (Step 7, qwen3:1.7b): "E-404 at sensor 3,
+temperature 200 °C" gives E-404, Critical, the E-404 procedure, and
+threshold_check null, although 200 °C is below the S3 warning threshold
+(320 °C) and the E-404 trigger (S3 above 350 °C for more than 10 seconds); the
+threshold check alone finds no code for this value. The routing errs on the
+safe side (Critical: report within 15 minutes). The LLM summary, however,
+stated "200 °C is above the critical limit of 350 °C": a false comparison that
+the phrase guard does not detect (it checks urgency wording only), although
+the prompt forbids comparing numbers. A possible check (not implemented):
+run the threshold check also for messages with a code and report a value that
+contradicts the code's trigger condition as a field, without changing the
+documented priority. README known limitation (Step 8).
+
+## Step 7: n8n workflow
+The v1 shape is kept (webhook, HTTP request, Switch with Routine, Critical and
+fallback, one branch per route with fields, email and result), the data table
+is dropped (user decision): it needed a table created by hand in the n8n UI and
+an instance-specific ID, so it could not work on a fresh machine.
+- The HTTP request calls `/query` with the message as `question` and a timeout
+  of 600 s (CPU-only hardware). Its error output goes to the manual-review
+  branch (workflow_status "api_error", the message in `error`), so an API
+  failure never stops the workflow or yields a Routine route.
+- The Switch compares documented_priority with "Routine" and "Critical"
+  (case-sensitive, strict); everything else uses the fallback output, which
+  is the manual-review route.
+- Each branch prepares route, workflow_status, the API result and the email,
+  sends the email through Mailpit (error output enabled) and records
+  notification_status "sent" or "failed"; every branch ends in the webhook
+  response with route, workflow_status, notification_status, result and error.
+- The SMTP credential (host mailpit, port 1025, no login) and the workflow
+  are imported by n8n/start-n8n.sh on every start with fixed IDs; the repository
+  version is the source, so a fresh machine needs no manual setup.
+- Recipients are placeholder addresses under triage.local.
+- The workflow JSON is checked statically (tests/test_workflow.py); its n8n
+  expressions are syntax-checked with Node.js when available. Running it needs
+  Docker (user check).
