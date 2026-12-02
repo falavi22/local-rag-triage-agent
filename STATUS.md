@@ -293,16 +293,14 @@ Progress:
   fixed model in the pull, every published port configurable, local and in
   .env.example, Mailpit pinned, images pinned, no deleted module referenced).
 - Tests: 336 passed (312 fast, 24 integration with Ollama).
+- requirements.txt: langchain-text-splitters removed (only the deleted
+  app/chunking.py used it); requirements-dev.txt: PyYAML (tests/test_compose.py).
 - Next: the workflow, then the end-to-end check by the user.
 
 ## Open questions
 - Step 7: `docker compose up` on fresh volumes (user): pulls of
   EMBEDDING_MODEL and OLLAMA_MODEL, index built by app.rag.index, API answers
   /query, Mailpit UI reachable.
-- Step 8 (user decision, requirements.txt): langchain-text-splitters is no
-  longer used (only the deleted app/chunking.py imported it); remove it.
-- Step 8: tests/test_compose.py uses PyYAML, which is installed only as a
-  chromadb dependency; list it in requirements-dev.txt if wanted.
 - Step 7: the n8n workflow routes documented_priority "unknown" to the
   manual-review branch (Switch fallback) that notifies a person immediately
   (deliberate addition to the routine/critical decision). Verify
