@@ -286,6 +286,26 @@ def test_symptom_words() -> None:
     assert symptom_matches("Invalid temperature reading (---)", "invalid temperature reading on S2")
 
 
+@pytest.mark.parametrize(("symptom", "message", "expected"), [
+    ("Invalid temperature reading (---)", "The display of S2 shows ---", True),
+    ("Invalid temperature reading (---)", "S2 shows ------ on the panel", True),  # longer dashes
+    ("Display error (###)", "the panel shows ### at S1", True),  # any punctuation run, not only dashes
+    ("Invalid temperature reading (---)", "S2 shows ... on the panel", False),
+    ("Invalid temperature reading (---)", "S2 shows -- on the panel", False),
+    ("Invalid temperature reading (---)", "Reading: S2 - 25 °C, ok!", False),
+    ("Display error (###)", "the panel shows *** at S1", False),
+    ("Temperature warning", "Temperature: warning!", True),  # sentence punctuation is ignored
+    ("Temperature warning.", "temperature warning", True),
+])
+def test_symptom_punctuation(symptom: str, message: str, expected: bool) -> None:
+    assert symptom_matches(symptom, message) is expected
+
+
+def test_dashes_symptom_still_gives_its_code(rules: Rules) -> None:
+    fact = quick_reference_code("The display of S2 shows ---", rules)
+    assert fact is not None and fact.value == "E-405"
+
+
 # --- triage with a fake LLM ------------------------------------------------------
 
 class FakeRetriever:

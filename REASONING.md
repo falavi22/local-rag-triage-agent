@@ -711,12 +711,12 @@ particular code, sensor, value or evaluation question.
 | 23 | Value check: exact values only; the threshold check runs as if there were no code; mismatch → key fact and template summary | a | |
 | 24 | Code order: message codes, then threshold check, then quick reference; codes not in the documents ignored | a | |
 | 25 | `STOPWORDS` | a | Small general English list. |
-| 26 | `WORD` pattern with the token `---` | c | Exists for the symptom "(---)" (display shows dashes). Could be generalised (any run of punctuation as a token) rather than read from the documents. |
+| 26 | `PUNCTUATION`: a symptom without words (e.g. "(---)", what a display shows) is matched by its runs of punctuation; otherwise punctuation is ignored | a | Generalised after the audit (was a fixed `---` token). |
 | 27 | `PARENTHESES`: text in parentheses is an alternative symptom | b | Quick-reference rows put an alternative display text in parentheses. |
 | 28 | `symptom_matches`: every content word occurs (prefix match); `quick_reference_code`: exactly one code | a | |
 | 29 | `ESCALATING`, `DOWNPLAYING` phrase lists | a | General English urgency wording, independent of the documents. |
 | 30 | `NEGATION` up to three words before | a | |
-| 31 | `SUMMARY_PROMPT` | c | "industrial furnace" names the domain; could be read from the document titles or left out. The rest is general. |
+| 31 | `SUMMARY_PROMPT` | a | Neutral since the audit ("the equipment described in the documentation"; was "an industrial furnace"). |
 | 32 | `UNKNOWN`, `CODE_FROM_*`, `RELATION_TEXT`, reason and routing-reason texts, key-fact and template wording | a | |
 | 33 | `answer_text`: no code and no threshold result → the /query answer alone | a | |
 
@@ -725,17 +725,19 @@ particular code, sensor, value or evaluation question.
 |---|---|---|---|
 | 34 | `ERROR_CODE_PATTERN` and `QUERY_CODE_PATTERN` (E404, e-404, E 404 → E-404) | b | Code format "E-" plus three digits. |
 | 35 | `SENSOR_ID_PATTERN` `S\d`, `SENSOR_NUMBER_PATTERN` "sensor 3" | b | Sensor IDs are "S" plus one digit; S10 would not be found. |
-| 36 | `UNITS` table | c | The units that occur in these documents (°C, mm/s, m³/h, mA, V …). The units of the sensor table could be read from the documents; the spelling variants in messages (m3/h, seconds) could not. A sensor in a new unit (e.g. bar) would not be checked. |
+| 36 | `UNITS` table | c | The units that occur in these documents (°C, mm/s, m³/h, mA, V …). The units of the sensor table could be read from the documents; the spelling variants in messages (m3/h, seconds) could not. Known limitation (below). |
 | 37 | `RELATION_WORDS` | a | General English comparison words. |
 | 38 | `SECONDS_PER_UNIT`, `TIME_UNITS` | a | |
 
 ### Counts
-- (a) general mechanism: 17 (items 4–6, 19–25, 28–30, 32, 33, 37, 38)
+After the follow-up changes (items 26 and 31 made general):
+- (a) general mechanism: 19 (items 4–6, 19–26, 28–33, 37, 38)
 - (b) documents' layout or conventions: 16 (items 1–3, 7–13, 16–18, 27, 34, 35)
-- (c) specific: 5 (items 14, 15, 26, 31, 36). None is a particular code, sensor
-  value or evaluation question. Partly readable from the documents: the priority
-  names (14, 15, but not their order or the safety policy), the domain word (31)
-  and the sensor-table units (36). Item 26 could be made general instead.
+- (c) specific: 3 (items 14, 15, 36). None is a particular code, sensor value
+  or evaluation question. Partly readable from the documents: the priority
+  names (14, 15, but not their order or the safety policy) and the sensor-table
+  units (36).
+- At the audit itself: (a) 17, (b) 16, (c) 5 (26 and 31 were (c)).
 
 ### Validation and type hints
 - Request and response validation uses Pydantic. `QueryRequest` checks the
@@ -745,10 +747,20 @@ particular code, sensor, value or evaluation question.
   input returns 422 (tests/test_api.py, `test_invalid_input_is_422`). Internal
   results (TriageResult, Rules) are frozen dataclasses; they never cross the
   API boundary without going through QueryResponse.
-- Functions in app/ without full type hints (AST check of every function):
-  - `app/rag/evaluate.py:147` `open_collection()`: no return type.
-  - `app/rag/triage.py:305` `duration_finding(...)`: parameter `trigger` has no
-    type (it is a `Trigger`).
-  - Minor: `key_fact_lines(..., value_checks: list[str] = ())` has a tuple
-    default for a list type.
-  These are recorded only; nothing was changed in this audit.
+- Functions in app/ without full type hints (AST check of every function), at
+  the audit: `open_collection()` in evaluate.py (no return type),
+  `duration_finding` in triage.py (`trigger` untyped) and a tuple default for
+  `key_fact_lines(value_checks: list[str])`. All three fixed in the follow-up
+  commit (`tuple[Settings, chromadb.Collection]`, `Trigger`,
+  `list[str] | None = None`); the AST check now finds none.
+
+## Known limitation: fixed unit list
+Values in messages are read only with the units in `UNITS` (app/rag/units.py):
+the units of these documents and their spellings (°C, mm/s, m³/h or m3/h, mA,
+V, s/min/h …). A sensor added in a new unit (e.g. bar) would get its limits read
+from the documents only if the unit is in the list, and a value in a message
+with an unlisted unit or spelling is not compared with any limit (no threshold
+code, no value check; the message falls through to the quick reference or
+manual review, which is the safe side). The sensor-table units could be read
+from the documents, but not the spellings operators type. README known
+limitation (Step 8).

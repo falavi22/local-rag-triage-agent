@@ -81,7 +81,8 @@ REASON_VALUE_MISMATCH = ("the reported value does not meet the documented condit
 
 STOPWORDS = {"a", "an", "the", "at", "of", "on", "in", "to", "is", "are", "does", "do",
              "for", "with", "by", "and", "or"}
-WORD = re.compile(r"---|[a-z0-9]+")
+WORD = re.compile(r"[a-z0-9]+")
+PUNCTUATION = re.compile(r"[^\w\s]+")  # a run of punctuation, e.g. "---" on a display
 PARENTHESES = re.compile(r"\(([^)]*)\)")
 
 # Phrase guard for the summary. A negation up to three words before an escalating
@@ -100,7 +101,8 @@ NEGATION = re.compile(r"\b(?:not|no|never|without|cannot|isn't|is not|aren't|n't
 ESCALATING_KIND = "escalating"
 DOWNPLAYING_KIND = "downplaying"
 
-SUMMARY_PROMPT = """You are a technical support assistant for an industrial furnace.
+SUMMARY_PROMPT = """You are a technical support assistant for the equipment described in the
+documentation.
 Answer the operator's message in one or two sentences.
 
 Rules:
@@ -182,7 +184,7 @@ class TriageResult:
 def key_fact_lines(codes: list[str], code_source: str, conditional: bool,
                    code_priorities: dict[str, str], routing_priority: str,
                    handling_per_priority: dict[str, str], condition: str | None,
-                   value_checks: list[str] = ()) -> list[str]:
+                   value_checks: list[str] | None = None) -> list[str]:
     """The computed facts as text lines (shown to the operator and passed to the LLM).
     One code: "Priority: X". Several codes: the priority per code, the routing
     priority (the highest) and the required handling per priority. A failed value
@@ -211,7 +213,7 @@ def key_fact_lines(codes: list[str], code_source: str, conditional: bool,
         lines.append(f"Required handling: {next(iter(handling_per_priority.values()))}")
     if condition:
         lines.append(f"Threshold check: {condition}")
-    lines += [f"Value check: {check}" for check in value_checks]
+    lines += [f"Value check: {check}" for check in value_checks or []]
     return lines
 
 
@@ -302,7 +304,7 @@ def threshold_findings(message: str, rules: Rules) -> list[ThresholdFinding]:
     return findings
 
 
-def duration_finding(sensor: Sensor, reading: str, level: str, limit: Limit, trigger,
+def duration_finding(sensor: Sensor, reading: str, level: str, limit: Limit, trigger: Trigger,
                      durations: list[float]) -> ThresholdFinding:
     """reading: the value as reported, with its relation, e.g. "< 15 m³/h"."""
     head = (f"{sensor.id} {reading} reaches the {level} ({limit_text(limit)}). "
@@ -366,14 +368,21 @@ def words(text: str) -> list[str]:
     return [w for w in WORD.findall(text.lower()) if w not in STOPWORDS]
 
 
+def symptom_tokens(text: str) -> list[str]:
+    """Content words of a symptom; a symptom without words (e.g. "---", what a
+    display shows) is its runs of punctuation instead."""
+    return words(text) or PUNCTUATION.findall(text)
+
+
 def symptom_matches(symptom: str, message: str) -> bool:
     """All content words of the symptom occur in the message (a message word may
     extend a symptom word: "respond" - "responding"). Text in parentheses is an
-    alternative symptom on its own."""
-    message_words = words(message)
+    alternative symptom on its own. Punctuation counts only for a symptom
+    without words, so sentence punctuation never decides a match."""
+    message_words = words(message) + PUNCTUATION.findall(message)
     alternatives = [PARENTHESES.sub(" ", symptom)] + PARENTHESES.findall(symptom)
     return any(
-        (required := words(alternative))
+        (required := symptom_tokens(alternative))
         and all(any(m.startswith(w) for m in message_words) for w in required)
         for alternative in alternatives
     )

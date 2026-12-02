@@ -320,6 +320,10 @@ Progress:
   routing_priority (API, workflow Switch, tests, docs); new routing_reason;
   priority_per_code stays documented. Tests: value check for five codes,
   routing reasons, unchanged priority per code, API fields.
+- Audit of the triage rules in REASONING.md (38 items: general, document
+  conventions, specific); follow-up: missing type hints added, neutral summary
+  prompt, punctuation symptoms generalised (tests), fixed unit list recorded as
+  a known limitation.
 - Next: end-to-end check by the user (Docker), then Step 7 done.
 
 ## Open questions
@@ -339,6 +343,11 @@ Progress:
 - Step 8: README known limitation: /query answers may repeat the steps in the
   answer text (q03, q22) and can contradict the priority (q22 "urgent" for a
   Routine error; /query has no guard).
+- Step 8: README known limitation: values are read only with the units in
+  UNITS (REASONING.md, "Known limitation: fixed unit list").
+- Step 8 (question): SYSTEM_PROMPT in app/rag/answer.py (/query answers) still
+  says "an industrial furnace"; changing it needs a /query evaluation rerun, so
+  it was left as it is.
 - Step 8: README known limitation: the value check does not cover E-405,
   E-101, E-102 and E-601, nor values without a sensor ID shared by several
   sensors (REASONING.md, "Known limitation: codes and messages the value check

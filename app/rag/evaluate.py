@@ -29,6 +29,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import chromadb
+
 from app.rag.answer import ANSWER_TOP_K, LLM_SEED, Answer, answer_question, ollama_llm
 from app.rag.config import TESTED_QUERY_INSTRUCTION, Settings, load_settings
 from app.rag.index import collection_name, ollama_embedder, open_client
@@ -144,7 +146,7 @@ CONFIGURATIONS = {
 }
 
 
-def open_collection():
+def open_collection() -> tuple[Settings, chromadb.Collection]:
     settings = load_settings()
     client = open_client(settings)
     return settings, client.get_collection(collection_name(settings.embedding_model))
