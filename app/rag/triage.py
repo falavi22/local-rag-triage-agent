@@ -25,6 +25,9 @@ never by the LLM:
    priority: escalating wording ("urgent", "immediate", not negated) for a
    Routine code, or downplaying wording ("not urgent", "can continue") for a
    Critical code, replaces it with a template built only from the computed facts.
+4. No code and no threshold result (e.g. a documentation question): the answer
+   comes from the /query prompt (app/rag/answer.py), and answer_text() is that
+   answer alone; documented priority "unknown", code source "none".
 
 Run as a script:
     python -m app.rag.triage "The conveyor motor vibration has shown 8 mm/s for 20 seconds."
@@ -38,6 +41,7 @@ from dataclasses import dataclass, field
 from app.rag.answer import (
     ANSWER_TOP_K,
     NOT_FOUND_TEXT,
+    SYSTEM_PROMPT,
     Answer,
     Llm,
     Source,
@@ -124,7 +128,7 @@ class TriageResult:
     required_handling: str | None
     condition: str | None  # result of the threshold check
     summary: str
-    procedures: list[Fact]
+    procedures: dict[str, Fact]  # code -> procedure (code-named section), verbatim
     sources: list[Source]
     summary_replaced: bool = False  # True: the LLM summary failed the guard
     facts: list[Fact] = field(default_factory=list)  # priority, handling and procedure chunks
@@ -139,11 +143,26 @@ class TriageResult:
                                self.code_priorities, self.documented_priority,
                                self.handling_per_priority, self.condition)
         lines += ["", f"Summary: {self.summary}"]
-        for procedure in self.procedures:
+        for procedure in self.procedures.values():
             s = procedure.source
             lines += ["", f"Procedure ({s.document}, {s.file}, page {s.page}, section {s.section}):",
                       procedure.value]
         return "\n".join(lines)
+
+    @property
+    def found(self) -> bool:
+        """A documented priority, or an answer from the documents."""
+        return self.documented_priority != UNKNOWN or bool(self.answer and self.answer.found)
+
+    def answer_text(self) -> str:
+        """The text /query returns: "not found"; for a message without any code and
+        without a threshold result (e.g. a documentation question) the answer alone;
+        otherwise the full triage text."""
+        if not self.found:
+            return NOT_FOUND_TEXT
+        if self.code_source == CODE_NONE and not self.condition:
+            return self.summary
+        return self.text()
 
 
 def key_fact_lines(codes: list[str], code_source: str, conditional: bool,
@@ -350,7 +369,7 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
                                                            key=lambda p: PRIORITY_ORDER.get(p, 9))
                       if p in rules.handling}
     handling = handling_facts.get(priority)
-    procedures = [rules.procedures[c] for c in codes if c in rules.procedures]
+    procedures = {c: rules.procedures[c] for c in codes if c in rules.procedures}
     conditional = bool(finding and finding.conditional and codes)
     code_priorities = {c: f.value for c, f in priority_facts.items()}
     handling_per_priority = {p: f.value for p, f in handling_facts.items()}
@@ -359,8 +378,11 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
                                           priority, handling_per_priority,
                                           finding.text if finding else None))
     query = message if not codes or message_codes else f"{message} {' '.join(codes)}"
-    summary = answer_question(query, retriever, llm, top_k, system_prompt=SUMMARY_PROMPT,
-                              facts=facts_text)
+    if codes or finding:
+        summary = answer_question(query, retriever, llm, top_k, system_prompt=SUMMARY_PROMPT,
+                                  facts=facts_text)
+    else:  # no code: answered like a documentation question
+        summary = answer_question(query, retriever, llm, top_k, system_prompt=SYSTEM_PROMPT)
 
     summary_text = summary.text if summary.found else NOT_FOUND_TEXT
     replaced = bool(codes) and summary.found and summary_contradicts(summary.text, priority)
@@ -371,7 +393,7 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
 
     facts = ([priority_fact] if priority_fact else []) \
         + [f for c, f in priority_facts.items() if f is not priority_fact] \
-        + list(handling_facts.values()) + procedures
+        + list(handling_facts.values()) + list(procedures.values())
     fact_chunks = [f.chunk for f in facts] + extra_chunks
     sources = list(dict.fromkeys([Fact("", c).source for c in fact_chunks] + summary.sources))
     return TriageResult(

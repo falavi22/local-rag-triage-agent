@@ -29,7 +29,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.rag.answer import ANSWER_TOP_K, LLM_SEED, NOT_FOUND_TEXT, Answer, answer_question, ollama_llm
+from app.rag.answer import ANSWER_TOP_K, LLM_SEED, Answer, answer_question, ollama_llm
 from app.rag.config import TESTED_QUERY_INSTRUCTION, Settings, load_settings
 from app.rag.index import collection_name, ollama_embedder, open_client
 from app.rag.retrieve import RetrievedChunk, Retriever
@@ -238,14 +238,13 @@ def run_config(settings: Settings, top_k: int = ANSWER_TOP_K) -> str:
 
 
 def triage_answer(result: TriageResult) -> Answer:
-    """The triage as an Answer for the review: the full text, cited = the chunks
-    of the documented facts and the excerpts cited by the summary."""
+    """The triage as an Answer for the review: the text /query returns, cited = the
+    chunks of the documented facts and the excerpts cited by the summary."""
     summary = result.answer
     chunks = [f.chunk for f in result.facts] + (summary.cited if summary else [])
     cited = list({chunk.id: chunk for chunk in chunks}.values())
-    found = result.documented_priority != "unknown" or bool(summary and summary.found)
-    return Answer(found=found, text=result.text() if found else NOT_FOUND_TEXT,
-                  sources=result.sources if found else [], reason=result.reason,
+    return Answer(found=result.found, text=result.answer_text(),
+                  sources=result.sources if result.found else [], reason=result.reason,
                   excerpts=cited, cited=cited)
 
 

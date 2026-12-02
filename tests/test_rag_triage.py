@@ -186,7 +186,7 @@ def test_triage_code_from_message(all_chunks, rules) -> None:
     assert result.error_codes == ["E-404"] and result.code_source == CODE_FROM_MESSAGE
     assert result.documented_priority == "Critical"
     assert result.required_handling.startswith("Report to the shift supervisor within 15 minutes.")
-    assert "lockout/tagout" in result.procedures[0].value
+    assert "lockout/tagout" in result.procedures["E-404"].value
     assert result.summary == "Reduce power and report."
     system, user = llm.calls[0]
     assert system == SUMMARY_PROMPT
@@ -241,9 +241,33 @@ def test_triage_unknown_without_code(all_chunks, rules) -> None:
                     fake_llm(found=False))
     assert result.documented_priority == UNKNOWN and result.reason == REASON_NOT_DOCUMENTED
     assert result.code_source == CODE_NONE and result.error_codes == []
-    assert result.required_handling is None and result.procedures == []
+    assert result.required_handling is None and result.procedures == {}
     assert result.summary == NOT_FOUND_TEXT
     assert "Priority: unknown – not documented – manual review required" in result.text()
+    assert not result.found and result.answer_text() == NOT_FOUND_TEXT
+
+
+def test_documentation_question_uses_the_query_prompt(all_chunks, rules) -> None:
+    llm = fake_llm("The nominal airflow is 35 to 45 m³/h.")
+    result = triage(QUESTIONS["q07"].question, FakeRetriever(all_chunks), rules, llm)
+    system, user = llm.calls[0]
+    assert system == SYSTEM_PROMPT and "FACTS" not in user  # no triage facts for a question
+    assert (result.documented_priority, result.code_source, result.error_codes) == (UNKNOWN, CODE_NONE, [])
+    assert result.found and result.answer_text() == "The nominal airflow is 35 to 45 m³/h."
+
+
+def test_incident_texts_keep_the_key_facts(all_chunks, rules) -> None:
+    # A code, or a threshold result without a code, gives the full triage text.
+    coded = triage(QUESTIONS["q01"].question, FakeRetriever(all_chunks), rules, fake_llm())
+    assert coded.answer_text() == coded.text()
+    short = triage("Vibration 8 mm/s for 5 s", FakeRetriever(all_chunks), rules, fake_llm())
+    assert short.documented_priority == UNKNOWN and short.answer_text() == short.text()
+    assert "not raised yet" in short.answer_text()
+
+
+def test_unknown_code_is_not_found(all_chunks, rules) -> None:
+    result = triage("Error E-999 at sensor 3", FakeRetriever(all_chunks), rules, fake_llm())
+    assert not result.found and result.answer_text() == NOT_FOUND_TEXT
 
 
 def test_triage_unknown_code(all_chunks, rules) -> None:
@@ -263,7 +287,7 @@ def test_triage_several_codes_highest_priority(all_chunks, rules) -> None:
     result = triage("E-403 and E-405 on S3", FakeRetriever(all_chunks), rules, fake_llm())
     assert result.error_codes == ["E-403", "E-405"]
     assert result.documented_priority == "Critical"  # routing priority
-    assert [p.source.section.split()[0] for p in result.procedures] == ["4.1", "4.3"]
+    assert {c: p.source.section.split()[0] for c, p in result.procedures.items()} == {"E-403": "4.1", "E-405": "4.3"}
 
 
 def test_triage_several_codes_priority_per_code(all_chunks, rules) -> None:

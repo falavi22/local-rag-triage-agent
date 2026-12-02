@@ -21,7 +21,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 4 | Retrieval | done |
 | 5 | Answer generation and evaluation | done |
 | 6 | Triage | done |
-| 7 | Integration (API, n8n), removal of old RAG modules | open |
+| 7 | Integration (API, n8n), removal of old RAG modules | in progress |
 | 8 | Tests, README, `docker compose up` | open |
 
 ### Step 1 – Extraction
@@ -228,27 +228,73 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   overwritten by the new tests and restored from git at once; the new tests
   are in tests/test_rag_triage.py.
 
+### Step 7 – Integration (in progress)
+Decisions (approved by the user):
+- n8n calls only POST /query, as the task asks. /query returns the triage facts
+  as separate fields next to the answer (error codes, documented_priority,
+  required handling, procedures, sources). n8n routes on documented_priority
+  only, never on the answer text: Routine only when the documents say Routine;
+  everything else (Critical aside), including unknown codes and any API error,
+  goes to manual review (Switch fallback).
+- /query runs the Python code detection first. With a code: the triage output.
+  Without a code (documentation question): the /query answer (Step 5 prompt)
+  with documented_priority "unknown" and code_source "none"; through n8n such a
+  question goes to manual review (stated in the README).
+- /triage is removed. Old modules and v1 tests are deleted (app/rag_answer.py,
+  app/rag_answer.py.bak, app/triage_agent.py, app/triage_evidence.py,
+  app/recurrence.py, app/chunking.py, app/extract_pdf.py, app/hybrid_search.py,
+  app/index_documents.py, app/search_documents.py, tests/test_triage.py,
+  tests/test_repeat_escalation.py). The v1 recurrence rule ("three times within
+  one day") is not in the new documents.
+- Workflow: keep the v1 shape (Webhook, HTTP Request to /query, Switch with
+  Routine, Critical and Fallback, per branch fields, email, result) in
+  n8n/triage-workflow.portable.json; the data table is dropped. Each branch
+  builds its fields, sends the email through Mailpit, records the email result
+  as notification_status and ends in Respond to Webhook (route,
+  workflow_status, notification_status, API result). An HTTP Request error goes
+  to the manual-review branch. Descriptive node names; no external SMTP and no
+  personal addresses.
+- n8n/triage-workflow.json (editor export, untracked and gitignored; only on
+  the local branch backup-before-cleanup) is moved out of the repository.
+- Notifications are local only: Mailpit (pinned image) as SMTP catcher; its web
+  UI port is configurable (MAILPIT_PORT, default 8025) like RAG_PORT and
+  N8N_PORT. README: "Port conflicts" section and where results can be seen
+  (webhook response, Mailpit inbox, n8n execution history).
+- compose: ollama-init pulls EMBEDDING_MODEL; rag-index runs app.rag.index; the
+  API gets the app.rag environment variables.
+Order: API and its tests first, then compose, then the workflow, then the
+end-to-end check by the user (Docker is not accessible to the agent).
+
+Progress:
+- API done: app/api.py rewritten on app.rag (POST /query, GET /health; /triage
+  removed); Pydantic request and response models; pipeline built on the first
+  request. app/rag/triage.py: procedures keyed by code; `found` and
+  `answer_text()` shared by the API and the evaluation; messages without a code
+  and without a threshold result use the /query prompt (REASONING.md, "Step 7:
+  one endpoint").
+- tests/test_api.py: 17 tests with a fake pipeline (critical, routine, several
+  codes, conditional threshold code, documentation question, E-999, top_k,
+  422, 503, 500, /triage removed) and 4 integration tests with Ollama (q01
+  Critical, q22 Routine, q16 E-999 unknown, q07 unknown). Priorities are
+  checked on documented_priority.
+- Old modules and v1 tests deleted (list above). The Dockerfile default command
+  starts the API (was app/extract_pdf.py); compose.yaml (rag-index) still
+  refers to the old indexer until the compose stage.
+- Tests: 328 passed with Ollama (304 fast, 24 integration).
+- Next: compose (Mailpit, ports, new indexer, environment), then the workflow.
 
 ## Open questions
-- Step 7: REQUIREMENTS.md says the n8n workflow calls `/query` and makes the
-  routine/critical decision itself. In v1 it calls `/triage` and the API decides.
-  To be resolved in Step 7.
 - Step 7: ollama-init in compose.yaml pulls a fixed embedding model
   (qwen3-embedding:0.6b). It must pull the model from EMBEDDING_MODEL, so the
   embedding model is configurable end to end.
 - Step 7: the rag-index service in compose.yaml still runs the old indexer
   (app.index_documents). It must run app.rag.index with the new environment
   variables (EMBEDDING_MODEL, OLLAMA_BASE_URL, DOCUMENTS_DIR, CHROMA_DIR).
-- Step 7: the n8n workflow routes documented_priority "unknown" to a separate
-  manual-review branch, labelled "unclassified", that notifies a person
-  immediately (deliberate addition to the routine/critical decision). Verify
+- Step 7: the n8n workflow routes documented_priority "unknown" to the
+  manual-review branch (Switch fallback) that notifies a person immediately
+  (deliberate addition to the routine/critical decision). Verify
   end to end that E-999 (q16) gives documented_priority "unknown" and the
   manual-review route in the structured output.
-- Step 7: incident messages (error reports, log lines) go to the triage,
-  documentation questions to /query (relates to the /query vs /triage item
-  above).
-- Step 7: the API test for the priority checks the field documented_priority,
-  not the LLM text (/query answers may omit the priority, REASONING.md).
 - Step 8: README known limitation: triage summaries of the small model (q05,
   q06 retell steps, q06 distorts a condition, q15 wrong section, q20 states a
   temperature the documents do not give); no further summary tuning
@@ -281,6 +327,10 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   depend on the requests Ollama processed before (cause not verified). A fixed
   seed is now set in the Ollama options (LLM_SEED in app/rag/answer.py); whether
   it removes the variation is not verified; the two Step 8 runs check it.
+- Step 8: rerun the triage evaluation (`python -m app.rag.evaluate triage`)
+  together with the final evaluation: since Step 7, messages without a code
+  (q07, q10–q13, q17–q19, q23) get the /query answer, so the current
+  eval/review_triage.md and eval/metrics_triage.md are outdated for these rows.
 - Step 8: the final evaluation runs twice and both results are reported (answers
   vary between runs, see the item above).
 - Step 8: small distortions of conditional instructions (Step 5 review pattern

@@ -548,3 +548,30 @@ Step 6 run the q01 answer had the full procedure (including lockout/tagout) but
 did not say "Critical". The priority is computed by the triage. The q01 check
 ("Critical") therefore runs through the triage; the /query integration test
 keeps q08, q13 and q15.
+
+## Step 7: one endpoint, /query, with the triage facts as fields
+The task asks for an n8n workflow that calls `/query`, so `/query` is the only
+endpoint besides `/health`; `/triage` from v1 is removed. Every request runs the
+triage: the Python code detection decides whether a message is an incident.
+The facts are separate response fields (error_codes, code_source,
+code_conditional, documented_priority, priority_per_code, required_handling,
+threshold_check, procedures with their source, sources with file, document,
+page and section), so n8n routes on documented_priority and never parses the
+answer text. documented_priority is the routing priority (the highest of the
+codes); priority_per_code keeps each code's own priority.
+- No code and no threshold result: the message is answered like a
+  documentation question, with the /query prompt evaluated in Steps 5 and 6,
+  not the narrow triage summary prompt, and without the triage facts in the
+  prompt; `answer` is that answer alone. documented_priority stays "unknown"
+  and code_source is "none". Python cannot tell a documentation question from
+  an undocumented incident reliably, so through n8n such a message goes to
+  manual review (README).
+- The text of a message with a code is unchanged (key facts, summary, verbatim
+  procedure). An unknown code gives "not found" without an LLM call.
+- Errors: 422 for invalid input, 503 when Ollama is not reachable, 500
+  otherwise. The n8n workflow sends every API error to manual review.
+- The pipeline (index, rules, LLM) is built once, on the first request, and is
+  replaced by fakes in the tests (FastAPI dependency override).
+- The triage evaluation files (eval/review_triage.md, eval/metrics_triage.md)
+  were made before the no-code change; the questions without a code (q07,
+  q10–q13, q17–q19, q23) would now get the /query answer.

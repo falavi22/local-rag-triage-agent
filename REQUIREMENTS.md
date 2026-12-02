@@ -11,9 +11,9 @@ forwards critical problems with priority.
 |---|---|---|
 | **Functionality** | | |
 | RAG pipeline in Python: 2–3 sample documents, chunking, vector database (ChromaDB), local LLM via Ollama | ✅ 3 PDFs, fixed-size chunks (900/150), ChromaDB, Ollama chat | |
-| Every answer cites its sources (document, page, section) | ⚠️ document and page only, no section (`Source` in app/api.py) | ⚠️ document, page and section from chunk metadata (app/rag/answer.py, tested); API response follows in Step 7 |
-| Clear "not found" answer when the documents do not contain the information | ✅ "Not found in the provided documentation." (`cited_answer`) | ⚠️ fixed rules plus the LLM (app/rag/answer.py); frozen set: 4/4 unanswerable questions "not found", 18/19 answerable answered (q23 known limitation); API in Step 7 |
-| FastAPI service with `POST /query` returning the proposed solution and the sources | ✅ `answer` and `sources`; also `POST /triage` | |
+| Every answer cites its sources (document, page, section) | ⚠️ document and page only, no section (`Source` in app/api.py) | ✅ document, page and section from chunk metadata (app/rag/answer.py); `sources` of POST /query with filename, document, page and section (tests/test_api.py) |
+| Clear "not found" answer when the documents do not contain the information | ✅ "Not found in the provided documentation." (`cited_answer`) | ✅ fixed rules plus the LLM (app/rag/answer.py); frozen set: 4/4 unanswerable questions "not found", 18/19 answerable answered (q23 known limitation); POST /query returns it with found=false (tests/test_api.py) |
+| FastAPI service with `POST /query` returning the proposed solution and the sources | ✅ `answer` and `sources`; also `POST /triage` | ✅ app/api.py: answer, sources and the triage facts as separate fields (tests/test_api.py, unit and with Ollama); in compose from Step 7 (compose stage pending) |
 | n8n workflow: a simulated incoming message (e.g. "Error E-404 at sensor 3: temperature exceeded") calls `/query`, is classified as routine or critical, and produces a structured result (webhook payload or email draft) | ⚠️ webhook calls `/triage`, not `/query`; classification happens in the API, n8n routes on `priority` and returns a webhook payload | |
 | Critical problems are forwarded with priority | ✅ `forward_payload` with priority "high", recipient and deadline; routing `urgent_escalation` | ⚠️ documented priority per code and required handling from the documents, highest priority as routing priority, threshold codes without a duration marked conditional, unknown cases "unknown" (app/rag/triage.py, tested); forwarding via API and n8n in Step 7 |
 | **Configuration and deployment** | | |
@@ -23,9 +23,9 @@ forwards critical problems with priority.
 | **Documentation** | | |
 | README: setup and reasons for the main choices (chunking, vector database, model) | ❌ title only | |
 | **Code quality** | | |
-| Pydantic validation for API input and output | ✅ request and response models in app/api.py | |
+| Pydantic validation for API input and output | ✅ request and response models in app/api.py | ✅ QueryRequest and QueryResponse in app/api.py; invalid input gives 422 (tests/test_api.py) |
 | Type hints | ⚠️ only app/api.py and app/triage_agent.py | |
-| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval, answers, evaluation (app/rag/); documented rules and triage (app/rag/); API follows in Step 7 |
+| pytest tests | ⚠️ triage and escalation only; no tests for extraction, chunking, retrieval | ⚠️ extraction, chunking, indexing, retrieval, answers, evaluation, documented rules, triage and the API (tests/); workflow and compose follow in Step 7 |
 
 Legend: ✅ verified · ⚠️ partly · ❌ missing · blank = not checked yet
 
