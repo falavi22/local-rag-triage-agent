@@ -1,7 +1,7 @@
 """Static tests for Step 7 – the n8n workflow (n8n/triage-workflow.portable.json).
 
 They check the routing rules without running n8n: the workflow calls /query,
-routes on documented_priority only, sends everything that is not Routine or
+routes on routing_priority only, sends everything that is not Routine or
 Critical (including API errors) to manual review, records the email result,
 and always answers the webhook with the route and the API result.
 """
@@ -47,17 +47,17 @@ def test_calls_query_with_the_message() -> None:
 
 def test_api_error_goes_to_manual_review() -> None:
     assert NODES["Query RAG API"]["onError"] == "continueErrorOutput"
-    assert outputs("Query RAG API") == [["Route by documented priority"], [MANUAL_REVIEW]]
+    assert outputs("Query RAG API") == [["Route by routing priority"], [MANUAL_REVIEW]]
     assert "api_error" in assignments(MANUAL_REVIEW)["workflow_status"]
 
 
-def test_switch_routes_on_documented_priority_only() -> None:
+def test_switch_routes_on_routing_priority_only() -> None:
     [switch] = of_type("switch")
     rules = switch["parameters"]["rules"]["values"]
     assert [r["outputKey"] for r in rules] == ["Routine", "Critical"]
     for rule in rules:
         [condition] = rule["conditions"]["conditions"]
-        assert condition["leftValue"] == "={{ $json.documented_priority }}"
+        assert condition["leftValue"] == "={{ $json.routing_priority }}"
         assert condition["operator"]["operation"] == "equals"
         assert rule["conditions"]["options"]["caseSensitive"] is True
     assert switch["parameters"]["options"]["fallbackOutput"] == "extra"  # third output: fallback

@@ -9,15 +9,21 @@ curl -s -X POST http://localhost:5678/webhook/triage \
 ```
 
 The n8n workflow sends the message to `POST /query` of the RAG API and routes it
-on the field `documented_priority` only, never on the answer text:
+on the field `routing_priority` only, never on the answer text:
 
-| documented_priority | Route | Email (local, Mailpit) |
+| routing_priority | Route | Email (local, Mailpit) |
 |---|---|---|
 | `Routine` | `routine` | maintenance team |
 | `Critical` | `critical` | shift supervisor |
 | anything else (`unknown`, unknown code such as E-999, no code) or an API error | `manual_review` | support desk |
 
-A message counts as Routine only when the documents say Routine. Documentation
+A message counts as Routine only when the documents say Routine.
+`routing_reason` says why, e.g. "documented priority of E-404", "value meets the
+condition of E-404", "value contradicts E-403", "no code found" or "code not in
+the documents". `priority_per_code` always keeps each code's documented priority.
+When a reported value meets a Critical code's condition (e.g. "E-403 at S3,
+360 °C for 40 s"), that code is added and the message is routed Critical; when a
+value contradicts a Routine code in any other way, it goes to manual review. Documentation
 questions without an error code (e.g. "What is the nominal airflow of the
 cooling fan?") are answered by the API, but through the workflow they go to
 manual review: the system cannot reliably tell a question from an undocumented
@@ -26,7 +32,8 @@ incident. Ask such questions directly at `POST /query` (port 8000).
 ### Where to see the results
 - **Webhook response**: `route`, `workflow_status`, `notification_status`
   (`sent` or `failed`), `result` (the full API response: answer, sources, error
-  codes, documented priority, required handling, procedures) and `error` (API
+  codes, routing priority and routing reason, priority per code, value check,
+  required handling, procedures) and `error` (API
   error message, if any).
 - **Mailpit inbox**: http://localhost:8025 shows every email the workflow sent.
   No email leaves the machine.

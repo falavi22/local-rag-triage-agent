@@ -36,7 +36,7 @@ from the retrieved entry. An LLM could misclassify a safety-relevant error.
 ## Unknown error codes: priority "unknown", routed to manual review
 A message for which no documented code is found (none in the message, none from a
 quick-reference row, none from a threshold check) cannot be classified safely.
-Its documented_priority is "unknown", not "critical": calling it critical would
+Its routing_priority is "unknown", not "critical": calling it critical would
 claim something the documentation does not say and mix real critical errors with
 unclassified messages. In Step 7 the n8n workflow routes "unknown" to a separate
 manual-review branch, labelled "unclassified", that notifies a person
@@ -431,7 +431,7 @@ q02/q05 "do not" steps) cannot be dropped.
   rule is a prompt instruction only; the guard and template stay.
 - Several codes: each code keeps its documented priority ("Priority per code"),
   with the required handling for each priority. The highest priority is only the
-  routing priority (documented_priority, used for forwarding); before, q09 showed
+  routing priority (routing_priority, used for forwarding); before, q09 showed
   "Priority: Critical" for E-403 (Routine) and E-405 together.
 
 ## Step 6: citations of /query answers
@@ -554,15 +554,15 @@ The task asks for an n8n workflow that calls `/query`, so `/query` is the only
 endpoint besides `/health`; `/triage` from v1 is removed. Every request runs the
 triage: the Python code detection decides whether a message is an incident.
 The facts are separate response fields (error_codes, code_source,
-code_conditional, documented_priority, priority_per_code, required_handling,
+code_conditional, routing_priority, priority_per_code, required_handling,
 threshold_check, procedures with their source, sources with file, document,
-page and section), so n8n routes on documented_priority and never parses the
-answer text. documented_priority is the routing priority (the highest of the
+page and section), so n8n routes on routing_priority and never parses the
+answer text. routing_priority is the routing priority (the highest of the
 codes); priority_per_code keeps each code's own priority.
 - No code and no threshold result: the message is answered like a
   documentation question, with the /query prompt evaluated in Steps 5 and 6,
   not the narrow triage summary prompt, and without the triage facts in the
-  prompt; `answer` is that answer alone. documented_priority stays "unknown"
+  prompt; `answer` is that answer alone. routing_priority stays "unknown"
   and code_source is "none". Python cannot tell a documentation question from
   an undocumented incident reliably, so through n8n such a message goes to
   manual review (README).
@@ -593,20 +593,57 @@ codes); priority_per_code keeps each code's own priority.
 - Every published host port has a variable with a default (RAG_PORT,
   N8N_PORT, MAILPIT_PORT) and is bound to 127.0.0.1; README "Port conflicts".
 
-## Known limitation: a code in the message is not checked against its value
-A code named in the message decides alone; the threshold check runs only when
-the message has no code. Example (Step 7, qwen3:1.7b): "E-404 at sensor 3,
-temperature 200 °C" gives E-404, Critical, the E-404 procedure, and
-threshold_check null, although 200 °C is below the S3 warning threshold
-(320 °C) and the E-404 trigger (S3 above 350 °C for more than 10 seconds); the
-threshold check alone finds no code for this value. The routing errs on the
-safe side (Critical: report within 15 minutes). The LLM summary, however,
-stated "200 °C is above the critical limit of 350 °C": a false comparison that
-the phrase guard does not detect (it checks urgency wording only), although
-the prompt forbids comparing numbers. A possible check (not implemented):
-run the threshold check also for messages with a code and report a value that
-contradicts the code's trigger condition as a field, without changing the
-documented priority. README known limitation (Step 8).
+## Step 7: value check for a code in the message
+Found in Step 7: "E-404 at sensor 3, temperature 200 °C" kept E-404 as
+Critical without any check, and the LLM summary claimed "200 °C is above the
+critical limit of 350 °C" (a wrong answer, so in scope). Fix, reusing the
+threshold check:
+- A code is checkable when its triggering condition names a sensor-table limit
+  of one of its sensors (the same rule the threshold check uses to pick a code):
+  E-301, E-403, E-404, E-501, E-502, read from the documents.
+- With such a code and an exact value for one of its sensors, the threshold
+  check runs on the value as if the message had no code.
+  - It gives the reported code: no mismatch.
+  - It gives a Critical code, confirmed or precautionary (no duration): that
+    code is added next to the reported one (both codes, priority per code,
+    both procedures) and the message is routed Critical. A message without a
+    code would already be Critical, and Error Code Reference 6 says E-403 is
+    replaced by E-404 above the critical limit. Examples: "E-403 at S3, 360 °C
+    for 40 s" gives E-403 and E-404; "E-501, 8 mm/s for 2 minutes" gives E-501
+    and E-502.
+  - Any other mismatch (no limit reached, or the duration too short for the
+    code the value would meet): a Routine routing priority becomes "unknown"
+    (manual review); a Critical code stays Critical (safe side).
+- On a mismatch a "Value check" key fact (API field value_check) names the
+  code's condition and what the value meets, and the template summary replaces
+  the LLM summary, because the LLM compared the numbers wrongly.
+- Only exact values count: a bound such as "below 400 °C" cannot contradict the
+  code for sure. Threshold codes (no code in the message) are not checked; they
+  come from the value itself.
+
+Routing fields: documented_priority was renamed routing_priority, because the
+route can now differ from the documented priority of the reported code (E-403
+with a value above the critical limit routes Critical; a contradicted Routine
+code routes "unknown"). priority_per_code keeps each code's documented priority
+and is never changed by the value check. routing_reason is a short reason:
+"documented priority of E-404", "value meets the condition of E-404" (threshold
+code or a Critical code added by the value check), "symptom in the quick
+reference matches E-601", "value contradicts E-403", "no code found", "code not
+in the documents". The n8n Switch routes on routing_priority and the emails show
+routing_reason.
+
+## Known limitation: codes and messages the value check cannot cover
+- E-405 (signal current outside 3.6 to 21.0 mA, or a step change of more than
+  80 °C within 1 second), E-101 (supply voltage below 22.0 V; the limit is only
+  in the condition text, there is no sensor row), E-102 (no response for more
+  than 30 seconds) and E-601 (calibration older than 6 months) have no
+  sensor-table limit, so a reported value is not checked against them. Reading
+  limits from the condition text would misread E-405's "more than 80 °C within
+  1 second" as a temperature limit.
+- A value without a sensor ID whose unit several sensors share (°C: S1, S2,
+  S3) is not checked: "E-404, temperature 200 °C" stays E-404, Critical,
+  with the LLM summary. The same rule already applies to the threshold check.
+- README known limitation (Step 8).
 
 ## Step 7: n8n workflow
 The v1 shape is kept (webhook, HTTP request, Switch with Routine, Critical and
@@ -617,7 +654,7 @@ an instance-specific ID, so it could not work on a fresh machine.
   of 600 s (CPU-only hardware). Its error output goes to the manual-review
   branch (workflow_status "api_error", the message in `error`), so an API
   failure never stops the workflow or yields a Routine route.
-- The Switch compares documented_priority with "Routine" and "Critical"
+- The Switch compares routing_priority with "Routine" and "Critical"
   (case-sensitive, strict); everything else uses the fallback output, which
   is the manual-review route.
 - Each branch prepares route, workflow_status, the API result and the email,

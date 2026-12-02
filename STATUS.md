@@ -173,7 +173,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
     and does not retell the procedure; guard and template kept.
   - Several codes (q09): priority per code (field code_priorities) and required
     handling per priority; the highest priority is only the routing priority
-    (documented_priority).
+    (routing_priority).
   - Automatic metrics in eval/metrics_triage.md with the run configuration at
     the top (REASONING.md, "Step 6: automatic triage metrics").
 - Already in place before these fixes (not added again): summary guard with
@@ -231,14 +231,14 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 ### Step 7 – Integration (in progress)
 Decisions (approved by the user):
 - n8n calls only POST /query, as the task asks. /query returns the triage facts
-  as separate fields next to the answer (error codes, documented_priority,
-  required handling, procedures, sources). n8n routes on documented_priority
+  as separate fields next to the answer (error codes, routing_priority,
+  required handling, procedures, sources). n8n routes on routing_priority
   only, never on the answer text: Routine only when the documents say Routine;
   everything else (Critical aside), including unknown codes and any API error,
   goes to manual review (Switch fallback).
 - /query runs the Python code detection first. With a code: the triage output.
   Without a code (documentation question): the /query answer (Step 5 prompt)
-  with documented_priority "unknown" and code_source "none"; through n8n such a
+  with routing_priority "unknown" and code_source "none"; through n8n such a
   question goes to manual review (stated in the README).
 - /triage is removed. Old modules and v1 tests are deleted (app/rag_answer.py,
   app/rag_answer.py.bak, app/triage_agent.py, app/triage_evidence.py,
@@ -276,7 +276,7 @@ Progress:
   codes, conditional threshold code, documentation question, E-999, top_k,
   422, 503, 500, /triage removed) and 4 integration tests with Ollama (q01
   Critical, q22 Routine, q16 E-999 unknown, q07 unknown). Priorities are
-  checked on documented_priority.
+  checked on routing_priority.
 - Old modules and v1 tests deleted (list above). The Dockerfile default command
   starts the API (was app/extract_pdf.py); compose.yaml (rag-index) still
   refers to the old indexer until the compose stage.
@@ -298,7 +298,7 @@ Progress:
 - Workflow done (not yet run): n8n/triage-workflow.portable.json rebuilt in
   the v1 shape without the data table (16 nodes with descriptive names): HTTP
   request to /query (error output to manual review), Switch on
-  documented_priority (fallback = manual review), per branch Prepare ->
+  routing_priority (fallback = manual review), per branch Prepare ->
   Email (Mailpit) -> Mark email sent / failed -> Respond with route and result.
   n8n/mailpit-smtp-credential.json; n8n/start-n8n.sh imports credential and
   workflow on every start. The editor export n8n/triage-workflow.json was moved
@@ -310,6 +310,16 @@ Progress:
 - README: sending a message, routing table (documentation questions go to
   manual review), where results can be seen (webhook response, Mailpit inbox,
   n8n execution history).
+- Value check (wrong answer found in Step 7: "E-404 at sensor 3, temperature
+  200 °C"): for a code from the message with a measurable condition and an
+  exact value for its sensor, the threshold check runs on the value; a Critical
+  code from the value is added and routes Critical (E-403 at 360 °C -> E-403
+  and E-404), other mismatches send a Routine code to manual review, Critical
+  stays Critical; "Value check" key fact, API field value_check, template
+  summary (REASONING.md, "Step 7: value check"). documented_priority renamed
+  routing_priority (API, workflow Switch, tests, docs); new routing_reason;
+  priority_per_code stays documented. Tests: value check for five codes,
+  routing reasons, unchanged priority per code, API fields.
 - Next: end-to-end check by the user (Docker), then Step 7 done.
 
 ## Open questions
@@ -329,10 +339,10 @@ Progress:
 - Step 8: README known limitation: /query answers may repeat the steps in the
   answer text (q03, q22) and can contradict the priority (q22 "urgent" for a
   Routine error; /query has no guard).
-- Step 8: README known limitation: a code in the message is not checked
-  against a value in the message ("E-404 at sensor 3, temperature 200 °C" stays
-  Critical; the LLM summary made a false comparison). REASONING.md, "Known
-  limitation: a code in the message is not checked against its value".
+- Step 8: README known limitation: the value check does not cover E-405,
+  E-101, E-102 and E-601, nor values without a sensor ID shared by several
+  sensors (REASONING.md, "Known limitation: codes and messages the value check
+  cannot cover").
 - Step 8: tidy eval/ for delivery: keep the current files (questions, current
   results, metrics, current review files) at the top level; move older rounds
   (Step 5 review and notes, round-1 and round-2 notes) to eval/archive/; merge

@@ -244,7 +244,7 @@ def triage_answer(result: TriageResult) -> Answer:
     chunks = [f.chunk for f in result.facts] + (summary.cited if summary else [])
     cited = list({chunk.id: chunk for chunk in chunks}.values())
     return Answer(found=result.found, text=result.answer_text(),
-                  sources=result.sources if result.found else [], reason=result.reason,
+                  sources=result.sources if result.found else [], reason=result.routing_reason,
                   excerpts=cited, cited=cited)
 
 
@@ -357,7 +357,7 @@ def run_triage(review_file: Path, metrics_file: Path = TRIAGE_METRICS_FILE) -> N
                                           list(question.key_facts), answer))
         metrics.append(triage_metrics(question, result))
         print(f"{question.id}: codes={','.join(result.error_codes) or '-'} "
-              f"({result.code_source}), priority={result.documented_priority}, "
+              f"({result.code_source}), priority={result.routing_priority}, "
               f"summary found={result.answer.found if result.answer else False}", flush=True)
 
     config = run_config(settings)

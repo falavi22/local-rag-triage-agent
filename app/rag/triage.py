@@ -18,14 +18,25 @@ never by the LLM:
 2. Priority from the Error Code Reference row of each code, required handling
    from the priority table, procedure = the code-named section, verbatim. With
    several codes each keeps its own priority; the highest one is only the
-   routing priority (documented_priority).
+   routing priority (routing_priority).
 3. The LLM only answers the message in one or two sentences (it does not retell
    the procedure, which is shown verbatim); the computed facts are passed to it as
    facts it must not contradict. A phrase guard checks the summary against the
    priority: escalating wording ("urgent", "immediate", not negated) for a
    Routine code, or downplaying wording ("not urgent", "can continue") for a
    Critical code, replaces it with a template built only from the computed facts.
-4. No code and no threshold result (e.g. a documentation question): the answer
+4. Value check: for a code from the message with a measurable condition (a
+   sensor-table limit named in its triggering condition) and an exact value for
+   one of its sensors, the threshold check runs on the value as if the message
+   had no code. Same code: no mismatch. A Critical code from the value
+   (confirmed or precautionary) is added next to the reported code and routes
+   the message as Critical (a message without a code would already be
+   Critical; Error Code Reference 6: E-403 is replaced by E-404 above the
+   critical limit). Any other mismatch keeps the reported code, but a Routine
+   routing priority becomes "unknown" (manual review); Critical stays Critical.
+   On a mismatch a "Value check" key fact names what the value meets and the
+   template replaces the LLM summary.
+5. No code and no threshold result (e.g. a documentation question): the answer
    comes from the /query prompt (app/rag/answer.py), and answer_text() is that
    answer alone; documented priority "unknown", code source "none".
 
@@ -51,7 +62,7 @@ from app.rag.answer import (
 from app.rag.chunking import find_error_codes, find_sensor_ids
 from app.rag.config import load_settings
 from app.rag.retrieve import RetrievedChunk, Retriever, normalize_codes, open_retriever
-from app.rag.rules import Fact, Limit, Rules, Sensor, chunks_of, load_rules
+from app.rag.rules import Fact, Limit, Rules, Sensor, Trigger, chunks_of, load_rules
 from app.rag.units import SECONDS_PER_UNIT, TIME_UNITS, values_with_relations, values_with_units
 
 logger = logging.getLogger(__name__)
@@ -64,8 +75,9 @@ CODE_FROM_THRESHOLD = "threshold"
 CODE_FROM_QUICK_REFERENCE = "quick_reference"
 CODE_NONE = "none"
 
-REASON_DOCUMENTED = "documented priority of the error code"
 REASON_NOT_DOCUMENTED = "not documented – manual review required"
+REASON_VALUE_MISMATCH = ("the reported value does not meet the documented condition of the code "
+                         "– manual review required")
 
 STOPWORDS = {"a", "an", "the", "at", "of", "on", "in", "to", "is", "are", "does", "do",
              "for", "with", "by", "and", "or"}
@@ -116,6 +128,7 @@ class ThresholdFinding:
     text: str
     chunks: tuple[RetrievedChunk, ...]  # sensor row and triggering condition
     conditional: bool = False  # True: no duration reported; the code is a precaution
+    sensor: str = ""  # sensor ID the value was compared for
 
 
 @dataclass(frozen=True)
@@ -123,8 +136,8 @@ class TriageResult:
     message: str
     error_codes: list[str]
     code_source: str  # message / threshold / quick_reference / none
-    documented_priority: str  # Critical / Routine / unknown
-    reason: str
+    routing_priority: str  # Critical / Routine / unknown: decides the route
+    routing_reason: str  # short, e.g. "documented priority of E-404"
     required_handling: str | None
     condition: str | None  # result of the threshold check
     summary: str
@@ -136,12 +149,13 @@ class TriageResult:
     code_conditional: bool = False  # threshold code without a reported duration (precaution)
     code_priorities: dict[str, str] = field(default_factory=dict)  # documented priority per code
     handling_per_priority: dict[str, str] = field(default_factory=dict)
+    value_checks: list[str] = field(default_factory=list)  # code values that contradict the code
 
     def text(self) -> str:
         """Key facts, then the LLM summary, then the full procedure with its source."""
         lines = key_fact_lines(self.error_codes, self.code_source, self.code_conditional,
-                               self.code_priorities, self.documented_priority,
-                               self.handling_per_priority, self.condition)
+                               self.code_priorities, self.routing_priority,
+                               self.handling_per_priority, self.condition, self.value_checks)
         lines += ["", f"Summary: {self.summary}"]
         for procedure in self.procedures.values():
             s = procedure.source
@@ -151,8 +165,8 @@ class TriageResult:
 
     @property
     def found(self) -> bool:
-        """A documented priority, or an answer from the documents."""
-        return self.documented_priority != UNKNOWN or bool(self.answer and self.answer.found)
+        """A documented code (even if routed to manual review), or an answer from the documents."""
+        return bool(self.code_priorities) or bool(self.answer and self.answer.found)
 
     def answer_text(self) -> str:
         """The text /query returns: "not found"; for a message without any code and
@@ -167,10 +181,12 @@ class TriageResult:
 
 def key_fact_lines(codes: list[str], code_source: str, conditional: bool,
                    code_priorities: dict[str, str], routing_priority: str,
-                   handling_per_priority: dict[str, str], condition: str | None) -> list[str]:
+                   handling_per_priority: dict[str, str], condition: str | None,
+                   value_checks: list[str] = ()) -> list[str]:
     """The computed facts as text lines (shown to the operator and passed to the LLM).
     One code: "Priority: X". Several codes: the priority per code, the routing
-    priority (the highest) and the required handling per priority."""
+    priority (the highest) and the required handling per priority. A failed value
+    check shows each code's priority and the routing priority separately."""
     notes = []
     if code_source not in (CODE_FROM_MESSAGE, CODE_NONE):
         notes.append(f"from {code_source.replace('_', ' ')}")
@@ -178,19 +194,24 @@ def key_fact_lines(codes: list[str], code_source: str, conditional: bool,
         notes.append("conditional – not confirmed, handled as a precaution")
     lines = [f"Error code: {', '.join(codes) or 'none'}" + (f" ({', '.join(notes)})" if notes else "")]
     precaution = " (precautionary)" if conditional else ""
-    if routing_priority == UNKNOWN:
+    if value_checks:
+        lines.append("Priority per code: " + ", ".join(f"{c} {p}" for c, p in code_priorities.items()))
+        lines.append(f"Routing priority: {routing_priority}"
+                     + (f" – {REASON_VALUE_MISMATCH}" if routing_priority == UNKNOWN else ""))
+    elif routing_priority == UNKNOWN:
         lines.append(f"Priority: unknown – {REASON_NOT_DOCUMENTED}")
     elif len(code_priorities) > 1:
         lines.append("Priority per code: " + ", ".join(f"{c} {p}" for c, p in code_priorities.items()))
         lines.append(f"Routing priority: {routing_priority} (highest of the codes)")
     else:
         lines.append(f"Priority: {routing_priority}{precaution}")
-    if len(handling_per_priority) > 1:
+    if len(handling_per_priority) > 1 or value_checks:  # labelled when it is not the routing's
         lines += [f"Required handling ({p}): {h}" for p, h in handling_per_priority.items()]
     elif handling_per_priority:
         lines.append(f"Required handling: {next(iter(handling_per_priority.values()))}")
     if condition:
         lines.append(f"Threshold check: {condition}")
+    lines += [f"Value check: {check}" for check in value_checks]
     return lines
 
 
@@ -223,7 +244,39 @@ def limit_text(limit: Limit) -> str:
     return f"{'minimum ' if limit.lower else ''}{limit.value:g} {limit.unit}"
 
 
+def names_limit(trigger: Trigger, limit: Limit, level: str) -> bool:
+    """The triggering condition names this limit: its value or its level
+    ("critical limit" / "warning threshold")."""
+    return f"{limit.value:g}" in trigger.condition or level in trigger.condition.lower()
+
+
+def trigger_limits(trigger: Trigger, rules: Rules) -> list[Sensor]:
+    """Sensors whose sensor-table limit (critical for a Critical code, warning for
+    a Routine code) the triggering condition names: the code's measurable part.
+    Empty for e.g. E-405 (signal current), E-101 (voltage, no sensor row)."""
+    result = []
+    for sensor_id in trigger.sensors:
+        sensor = rules.sensors.get(sensor_id)
+        if sensor is None:
+            continue
+        level, limit = (("critical limit", sensor.critical) if trigger.priority == "Critical"
+                        else ("warning threshold", sensor.warning))
+        if limit is not None and names_limit(trigger, limit, level):
+            result.append(sensor)
+    return result
+
+
 def threshold_check(message: str, rules: Rules) -> ThresholdFinding | None:
+    """The most severe finding of threshold_findings, a finding with a code first."""
+    findings = threshold_findings(message, rules)
+    if not findings:
+        return None
+    return min(findings, key=lambda f: (f.code is None,
+                                        PRIORITY_ORDER.get(rules.priorities[f.code].value, 9)
+                                        if f.code in rules.priorities else 9))
+
+
+def threshold_findings(message: str, rules: Rules) -> list[ThresholdFinding]:
     """Compare the values of the message with the sensor table; the code is the
     triggering condition for that sensor with the matching priority that names
     the limit (its value, or "critical limit" / "warning threshold")."""
@@ -237,22 +290,16 @@ def threshold_check(message: str, rules: Rules) -> ThresholdFinding | None:
                                            ("warning threshold", sensor.warning, "Routine")):
                 if not reached(value, limit, relation):
                     continue
-                candidates = [
-                    t for t in rules.triggers.values()
-                    if sensor.id in t.sensors and t.priority == priority
-                    and (f"{limit.value:g}" in t.condition or level in t.condition.lower())
-                ]
+                candidates = [t for t in rules.triggers.values()
+                              if sensor.id in t.sensors and t.priority == priority
+                              and names_limit(t, limit, level)]
                 if len(candidates) != 1:
                     continue
                 trigger = candidates[0]
                 findings.append(duration_finding(sensor, f"{RELATION_TEXT[relation]}{value:g} {unit}",
                                                  level, limit, trigger, durations))
                 break  # the critical limit is checked first
-    if not findings:
-        return None
-    return min(findings, key=lambda f: (f.code is None,
-                                        PRIORITY_ORDER.get(rules.priorities[f.code].value, 9)
-                                        if f.code in rules.priorities else 9))
+    return findings
 
 
 def duration_finding(sensor: Sensor, reading: str, level: str, limit: Limit, trigger,
@@ -263,18 +310,56 @@ def duration_finding(sensor: Sensor, reading: str, level: str, limit: Limit, tri
     chunks = (sensor.chunk, trigger.chunk)
     required = trigger.duration_seconds
     if required is None:
-        return ThresholdFinding(trigger.code, head, chunks)
+        return ThresholdFinding(trigger.code, head, chunks, sensor=sensor.id)
     if not durations:
         return ThresholdFinding(trigger.code, f"{head} No duration given: {trigger.code} is "
                                 f"conditional (raised only if the value lasts more than "
                                 f"{required:g} s); handled as {trigger.code} as a precaution.",
-                                chunks, conditional=True)
+                                chunks, conditional=True, sensor=sensor.id)
     duration = max(durations)
     if duration >= required:
         return ThresholdFinding(trigger.code, f"{head} Reported duration {duration:g} s: "
-                                f"{trigger.code} applies.", chunks)
+                                f"{trigger.code} applies.", chunks, sensor=sensor.id)
     return ThresholdFinding(None, f"{head} Reported duration {duration:g} s is not more than "
-                            f"{required:g} s: {trigger.code} is not raised yet.", chunks)
+                            f"{required:g} s: {trigger.code} is not raised yet.", chunks,
+                            sensor=sensor.id)
+
+
+@dataclass(frozen=True)
+class ValueCheck:
+    code: str  # the reported code
+    text: str  # the "Value check" key fact
+    met_code: str | None  # code whose condition the value meets (confirmed or precautionary)
+
+
+def value_check(message: str, code: str, rules: Rules) -> ValueCheck | None:
+    """None if the code has no measurable condition, the message has no exact
+    value for one of its sensors, or the value meets the code's condition.
+    Otherwise the mismatch, with the code whose condition the value meets, if
+    any (the threshold check on the value, as if the message had no code)."""
+    trigger = rules.triggers.get(code)
+    sensors = {s.id for s in trigger_limits(trigger, rules)} if trigger else set()
+    exact = [(value, unit) for relation, value, unit in values_with_relations(message)
+             if relation == "=" and unit not in TIME_UNITS
+             and any(s.id in sensors for s in message_sensors(message, unit, rules.sensors))]
+    if not exact:
+        return None
+    findings = [f for f in threshold_findings(message, rules) if f.sensor in sensors]
+    if any(f.code == code for f in findings):
+        return None
+    head = (f"the reported value does not meet the documented condition of {code} "
+            f"({trigger.condition.rstrip('.')})")
+    met = [f for f in findings if f.code]
+    if met:
+        best = min(met, key=lambda f: PRIORITY_ORDER.get(rules.priorities[f.code].value, 9))
+        return ValueCheck(code, f"{head}; it meets the condition of {best.code} "
+                                f"({rules.priorities[best.code].value}): {best.text}", best.code)
+    if findings:  # a limit is reached, but the duration is too short
+        return ValueCheck(code, f"{head}; {findings[0].text}", None)
+    readings = ", ".join(f"{value:g} {unit}" for value, unit in exact)
+    return ValueCheck(code, f"{head}; the reported value ({readings}) reaches no documented limit "
+                            f"of {code}'s sensor.", None)
+
 
 
 def words(text: str) -> list[str]:
@@ -358,17 +443,28 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
         else:
             codes, code_source = [], CODE_NONE
 
-    priority_facts = {c: rules.priorities[c] for c in codes}
+    # Value check only for codes named in the message (a threshold code fits its value).
+    checks = [check for c in (codes if message_codes else []) if (check := value_check(message, c, rules))]
+    value_checks = [check.text for check in checks]
+    # A Critical code from the value is shown and routed next to the reported code.
+    from_value = [c.met_code for c in checks
+                  if c.met_code and rules.priorities[c.met_code].value == "Critical"]
+    codes = list(dict.fromkeys(codes + from_value))
+    priority_facts = {c: rules.priorities[c] for c in codes}  # documented, never changed
     if priority_facts:
         priority_fact = min(priority_facts.values(), key=lambda f: PRIORITY_ORDER.get(f.value, 9))
-        priority, reason = priority_fact.value, REASON_DOCUMENTED
+        priority = priority_fact.value
     else:
-        priority_fact, priority, reason = None, UNKNOWN, REASON_NOT_DOCUMENTED
+        priority_fact, priority = None, UNKNOWN
+    if value_checks and priority == "Routine":  # Routine only when the value fits the code
+        priority = UNKNOWN
+    reason = routing_reason(priority, codes, message_codes, code_source, from_value, checks,
+                            {c: f.value for c, f in priority_facts.items()})
     # Required handling for every priority among the codes, highest first.
     handling_facts = {p: rules.handling[p] for p in sorted({f.value for f in priority_facts.values()},
                                                            key=lambda p: PRIORITY_ORDER.get(p, 9))
                       if p in rules.handling}
-    handling = handling_facts.get(priority)
+    handling = handling_facts.get(priority)  # None for "unknown"
     procedures = {c: rules.procedures[c] for c in codes if c in rules.procedures}
     conditional = bool(finding and finding.conditional and codes)
     code_priorities = {c: f.value for c, f in priority_facts.items()}
@@ -376,7 +472,7 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
 
     facts_text = "\n".join(key_fact_lines(codes, code_source, conditional, code_priorities,
                                           priority, handling_per_priority,
-                                          finding.text if finding else None))
+                                          finding.text if finding else None, value_checks))
     query = message if not codes or message_codes else f"{message} {' '.join(codes)}"
     if codes or finding:
         summary = answer_question(query, retriever, llm, top_k, system_prompt=SUMMARY_PROMPT,
@@ -390,6 +486,12 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
         logger.warning("Summary contradicts priority %s, replaced by the template: %r",
                        priority, summary.text)
         summary_text = template_summary(codes, rules)
+    if value_checks:  # the LLM may compare the numbers wrongly; only computed facts
+        logger.warning("Reported value contradicts the code, summary replaced by the template: %r",
+                       summary.text)
+        replaced = True
+        summary_text = (template_summary(codes, rules) + " The reported value does not meet the "
+                        "documented condition of the code: see the value check.")
 
     facts = ([priority_fact] if priority_fact else []) \
         + [f for c, f in priority_facts.items() if f is not priority_fact] \
@@ -400,8 +502,8 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
         message=message,
         error_codes=codes if codes else [c for c in message_codes],
         code_source=code_source,
-        documented_priority=priority,
-        reason=reason,
+        routing_priority=priority,
+        routing_reason=reason,
         required_handling=handling.value if handling else None,
         condition=finding.text if finding else None,
         summary=summary_text,
@@ -413,7 +515,27 @@ def triage(message: str, retriever: Retriever, rules: Rules, llm: Llm,
         code_conditional=conditional,
         code_priorities=code_priorities,
         handling_per_priority=handling_per_priority,
+        value_checks=value_checks,
     )
+
+
+def routing_reason(priority: str, codes: list[str], message_codes: list[str], code_source: str,
+                   from_value: list[str], checks: list[ValueCheck],
+                   code_priorities: dict[str, str]) -> str:
+    """Short reason for the routing priority, e.g. "documented priority of E-404"."""
+    if priority == UNKNOWN:
+        if checks:
+            return "value contradicts " + ", ".join(c.code for c in checks)
+        if message_codes and not codes:
+            return "code not in the documents"
+        return "no code found"
+    deciding = [c for c in codes if code_priorities[c] == priority]
+    names = ", ".join(deciding)
+    if code_source == CODE_FROM_THRESHOLD or set(deciding) <= set(from_value):
+        return f"value meets the condition of {names}"
+    if code_source == CODE_FROM_QUICK_REFERENCE:
+        return f"symptom in the quick reference matches {names}"
+    return f"documented priority of {names}"
 
 
 def rules_from_retriever(retriever: Retriever) -> Rules:

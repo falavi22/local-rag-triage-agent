@@ -19,6 +19,7 @@ from app.rag.triage import (
     CODE_FROM_THRESHOLD,
     CODE_NONE,
     REASON_NOT_DOCUMENTED,
+    REASON_VALUE_MISMATCH,
     SUMMARY_PROMPT,
     UNKNOWN,
     quick_reference_code,
@@ -30,6 +31,7 @@ from app.rag.triage import (
     template_summary,
     threshold_check,
     triage,
+    trigger_limits,
 )
 from app.rag.units import values_with_relations
 from tests.conftest import needs_ollama
@@ -128,6 +130,134 @@ def test_values_without_a_sensor_unit_are_ignored(rules: Rules) -> None:
     assert threshold_check("signal 2.9 mA", rules) is None
 
 
+# --- value check (code in the message vs. a reported value) --------------------
+
+WRONG_CLAIM = "200 °C is above the critical limit of 350 °C."  # the LLM error seen in Step 7
+
+
+def test_measurable_codes_come_from_the_documents(rules: Rules) -> None:
+    # A code is measurable when its triggering condition names a sensor-table limit.
+    # E-405 (signal current, step change), E-101 (voltage, no sensor row), E-102 and
+    # E-601 (no measured value) cannot be checked.
+    measurable = {code for code, trigger in rules.triggers.items() if trigger_limits(trigger, rules)}
+    assert measurable == {"E-301", "E-403", "E-404", "E-501", "E-502"}
+
+
+@pytest.mark.parametrize(("message", "code", "expected"), [
+    ("E-404 at sensor 3, temperature 200 °C", "E-404", "the reported value (200 °C) reaches no documented limit"),
+    ("E-404 at sensor 3, 330 °C for 40 s", "E-404", "it meets the condition of E-403 (Routine)"),
+    ("E-404 at sensor 3, 330 °C for 20 s", "E-404", "E-403 is not raised yet"),  # duration too short
+    ("E-301, cooling airflow 20 m³/h", "E-301", "the reported value (20 m³/h) reaches no documented limit"),
+    ("E-502, vibration 5 mm/s for 20 s", "E-502", "E-501 is not raised yet"),
+])
+def test_critical_code_with_a_contradicting_value(all_chunks, rules, message, code, expected) -> None:
+    result = triage(message, FakeRetriever(all_chunks), rules, fake_llm(WRONG_CLAIM))
+    assert result.error_codes == [code] and result.routing_priority == "Critical"  # kept
+    [check] = result.value_checks
+    assert check.startswith(f"the reported value does not meet the documented condition of {code} (")
+    assert expected in check
+    text = result.answer_text()
+    assert f"Value check: {check}" in text and "Routing priority: Critical" in text
+    assert result.summary_replaced and result.summary.startswith(template_summary([code], rules))
+    assert WRONG_CLAIM not in text
+
+
+@pytest.mark.parametrize(("message", "reported", "from_value", "conditional"), [
+    ("E-403 at S3, 360 °C for 40 s", "E-403", "E-404", False),  # EC 6: E-403 replaced by E-404
+    ("E-501, vibration 8 mm/s for 2 minutes", "E-501", "E-502", False),
+    ("E-403 at S3, 360 °C", "E-403", "E-404", True),  # no duration: precautionary
+])
+def test_routine_code_with_a_critical_value_routes_critical(
+        all_chunks, rules, message, reported, from_value, conditional) -> None:
+    result = triage(message, FakeRetriever(all_chunks), rules, fake_llm(WRONG_CLAIM))
+    assert result.error_codes == [reported, from_value]  # both codes are shown
+    assert result.code_priorities == {reported: "Routine", from_value: "Critical"}
+    assert result.routing_priority == "Critical"
+    assert result.routing_reason == f"value meets the condition of {from_value}"
+    assert result.required_handling.startswith("Report to the shift supervisor within 15 minutes.")
+    assert list(result.procedures) == [reported, from_value]
+    [check] = result.value_checks
+    assert f"it meets the condition of {from_value} (Critical)" in check
+    assert ("as a precaution" in check) is conditional
+    text = result.answer_text()
+    assert f"Priority per code: {reported} Routine, {from_value} Critical" in text
+    assert "Routing priority: Critical" in text and WRONG_CLAIM not in text
+    assert result.summary_replaced
+
+
+@pytest.mark.parametrize(("message", "code", "expected"), [
+    ("E-403 at S3, 200 °C for 40 s", "E-403", "reaches no documented limit"),
+    ("E-501, vibration 3 mm/s for 2 minutes", "E-501", "reaches no documented limit"),
+    ("E-403 at S3, 360 °C for 5 s", "E-403", "E-404 is not raised yet"),  # too short for E-404
+])
+def test_routine_code_with_another_mismatch_goes_to_manual_review(
+        all_chunks, rules, message, code, expected) -> None:
+    result = triage(message, FakeRetriever(all_chunks), rules, fake_llm())
+    assert result.error_codes == [code] and result.code_priorities == {code: "Routine"}
+    assert result.routing_priority == UNKNOWN and result.routing_reason == f"value contradicts {code}"
+    assert result.required_handling is None and result.found
+    [check] = result.value_checks
+    assert expected in check
+    text = result.answer_text()
+    assert f"Routing priority: unknown – {REASON_VALUE_MISMATCH}" in text
+    assert "Required handling (Routine):" in text and result.procedures[code].value in text
+
+
+@pytest.mark.parametrize("message", [
+    "E-404 at sensor 3, 360 °C for 20 s",
+    "E-502, vibration 8 mm/s for 20 seconds",
+    "E-301, cooling airflow below 15 m³/h",  # a bound that meets the condition
+])
+def test_value_that_meets_the_code_is_not_flagged(all_chunks, rules, message) -> None:
+    llm = fake_llm("Act now.")
+    result = triage(message, FakeRetriever(all_chunks), rules, llm)
+    assert result.value_checks == [] and result.summary == "Act now."
+    assert result.routing_priority == "Critical"
+
+
+@pytest.mark.parametrize("message", [
+    QUESTIONS["q01"].question,  # no value
+    "E-404, temperature 200 °C",  # °C without a sensor ID: three sensors (known limitation)
+    "E-404 at sensor 3, airflow 20 m³/h",  # not a sensor of E-404
+    "E-405 at sensor 3, 200 °C",  # E-405 has no measurable condition
+    "E-404 at sensor 3, below 400 °C",  # a bound cannot contradict for sure
+])
+def test_no_value_check(all_chunks, rules, message) -> None:
+    result = triage(message, FakeRetriever(all_chunks), rules, fake_llm())
+    assert result.value_checks == [] and "Value check" not in result.answer_text()
+
+
+def test_threshold_codes_are_not_value_checked(all_chunks, rules) -> None:
+    # The code comes from the value itself (q21): nothing to contradict.
+    result = triage(QUESTIONS["q21"].question, FakeRetriever(all_chunks), rules, fake_llm())
+    assert result.code_source == CODE_FROM_THRESHOLD and result.value_checks == []
+
+
+@pytest.mark.parametrize(("message", "priority", "reason"), [
+    (QUESTIONS["q01"].question, "Critical", "documented priority of E-404"),
+    (QUESTIONS["q09"].question, "Critical", "documented priority of E-405"),  # E-403 and E-405
+    (QUESTIONS["q22"].question, "Routine", "symptom in the quick reference matches E-601"),
+    (QUESTIONS["q21"].question, "Critical", "value meets the condition of E-502"),  # threshold
+    ("E-403 at S3, 360 °C for 40 s", "Critical", "value meets the condition of E-404"),
+    ("E-403 at S3, 200 °C for 40 s", UNKNOWN, "value contradicts E-403"),
+    ("E-404 at sensor 3, temperature 200 °C", "Critical", "documented priority of E-404"),
+    (QUESTIONS["q16"].question, UNKNOWN, "code not in the documents"),  # E-999
+    (QUESTIONS["q07"].question, UNKNOWN, "no code found"),
+    ("Vibration 8 mm/s for 5 s", UNKNOWN, "no code found"),  # too short for a code
+])
+def test_routing_reason(all_chunks, rules, message: str, priority: str, reason: str) -> None:
+    result = triage(message, FakeRetriever(all_chunks), rules, fake_llm())
+    assert (result.routing_priority, result.routing_reason) == (priority, reason)
+
+
+def test_priority_per_code_is_never_changed_by_the_value_check(all_chunks, rules) -> None:
+    for message in ("E-403 at S3, 200 °C for 40 s", "E-403 at S3, 360 °C for 40 s",
+                    "E-404 at sensor 3, temperature 200 °C"):
+        result = triage(message, FakeRetriever(all_chunks), rules, fake_llm())
+        assert result.value_checks
+        assert result.code_priorities == {c: rules.priorities[c].value for c in result.error_codes}
+
+
 # --- quick reference -----------------------------------------------------------
 
 @pytest.mark.parametrize(("message", "code"), [
@@ -184,7 +314,7 @@ def test_triage_code_from_message(all_chunks, rules) -> None:
     llm = fake_llm("Reduce power and report.")
     result = triage("Error E-404 at sensor 3: temperature exceeded", FakeRetriever(all_chunks), rules, llm)
     assert result.error_codes == ["E-404"] and result.code_source == CODE_FROM_MESSAGE
-    assert result.documented_priority == "Critical"
+    assert result.routing_priority == "Critical"
     assert result.required_handling.startswith("Report to the shift supervisor within 15 minutes.")
     assert "lockout/tagout" in result.procedures["E-404"].value
     assert result.summary == "Reduce power and report."
@@ -208,7 +338,7 @@ def test_triage_conditional_threshold_code(all_chunks, rules) -> None:
     llm = fake_llm()
     result = triage(QUESTIONS["q06"].question, FakeRetriever(all_chunks), rules, llm)
     assert result.error_codes == ["E-301"] and result.code_conditional
-    assert result.documented_priority == "Critical"
+    assert result.routing_priority == "Critical"
     text = result.text()
     assert "Error code: E-301 (from threshold, conditional – not confirmed, handled as a precaution)" in text
     assert "Priority: Critical (precautionary)" in text
@@ -232,14 +362,14 @@ def test_triage_threshold_code_is_added_to_the_query(all_chunks, rules) -> None:
 def test_triage_quick_reference(all_chunks, rules) -> None:
     result = triage(QUESTIONS["q22"].question, FakeRetriever(all_chunks), rules, fake_llm())
     assert (result.error_codes, result.code_source) == (["E-601"], CODE_FROM_QUICK_REFERENCE)
-    assert result.documented_priority == "Routine"
+    assert result.routing_priority == "Routine"
     assert "within 24 hours" in result.required_handling
 
 
 def test_triage_unknown_without_code(all_chunks, rules) -> None:
     result = triage("The furnace makes a strange smell.", FakeRetriever(all_chunks), rules,
                     fake_llm(found=False))
-    assert result.documented_priority == UNKNOWN and result.reason == REASON_NOT_DOCUMENTED
+    assert result.routing_priority == UNKNOWN and result.routing_reason == "no code found"
     assert result.code_source == CODE_NONE and result.error_codes == []
     assert result.required_handling is None and result.procedures == {}
     assert result.summary == NOT_FOUND_TEXT
@@ -252,7 +382,7 @@ def test_documentation_question_uses_the_query_prompt(all_chunks, rules) -> None
     result = triage(QUESTIONS["q07"].question, FakeRetriever(all_chunks), rules, llm)
     system, user = llm.calls[0]
     assert system == SYSTEM_PROMPT and "FACTS" not in user  # no triage facts for a question
-    assert (result.documented_priority, result.code_source, result.error_codes) == (UNKNOWN, CODE_NONE, [])
+    assert (result.routing_priority, result.code_source, result.error_codes) == (UNKNOWN, CODE_NONE, [])
     assert result.found and result.answer_text() == "The nominal airflow is 35 to 45 m³/h."
 
 
@@ -261,7 +391,7 @@ def test_incident_texts_keep_the_key_facts(all_chunks, rules) -> None:
     coded = triage(QUESTIONS["q01"].question, FakeRetriever(all_chunks), rules, fake_llm())
     assert coded.answer_text() == coded.text()
     short = triage("Vibration 8 mm/s for 5 s", FakeRetriever(all_chunks), rules, fake_llm())
-    assert short.documented_priority == UNKNOWN and short.answer_text() == short.text()
+    assert short.routing_priority == UNKNOWN and short.answer_text() == short.text()
     assert "not raised yet" in short.answer_text()
 
 
@@ -273,20 +403,20 @@ def test_unknown_code_is_not_found(all_chunks, rules) -> None:
 def test_triage_unknown_code(all_chunks, rules) -> None:
     llm = fake_llm()
     result = triage("Error E-999 at sensor 3", FakeRetriever(all_chunks), rules, llm)
-    assert result.documented_priority == UNKNOWN and result.error_codes == ["E-999"]
+    assert result.routing_priority == UNKNOWN and result.error_codes == ["E-999"]
     assert llm.calls == []  # unknown code: "not found" without the LLM
 
 
 def test_triage_too_short_duration_is_unknown(all_chunks, rules) -> None:
     result = triage("Vibration 8 mm/s for 5 s", FakeRetriever(all_chunks), rules, fake_llm())
-    assert result.documented_priority == UNKNOWN
+    assert result.routing_priority == UNKNOWN
     assert "not raised yet" in result.condition
 
 
 def test_triage_several_codes_highest_priority(all_chunks, rules) -> None:
     result = triage("E-403 and E-405 on S3", FakeRetriever(all_chunks), rules, fake_llm())
     assert result.error_codes == ["E-403", "E-405"]
-    assert result.documented_priority == "Critical"  # routing priority
+    assert result.routing_priority == "Critical"  # routing priority
     assert {c: p.source.section.split()[0] for c, p in result.procedures.items()} == {"E-403": "4.1", "E-405": "4.3"}
 
 
@@ -467,5 +597,5 @@ def test_rules_from_the_index_match_the_chunks(real_retriever, rules) -> None:
 def test_triage_real(real_retriever, question_id, code, priority, in_text) -> None:
     result = triage(QUESTIONS[question_id].question, real_retriever,
                     rules_from_retriever(real_retriever), ollama_llm(load_settings()))
-    assert result.error_codes == [code] and result.documented_priority == priority
+    assert result.error_codes == [code] and result.routing_priority == priority
     assert in_text in result.text()

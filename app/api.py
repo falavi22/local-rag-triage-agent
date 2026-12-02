@@ -4,14 +4,16 @@
 priority, the required handling and the procedure are decided in Python from
 the documents; the LLM only writes the answer text. The facts are returned as
 separate fields next to the answer, so a caller (the n8n workflow) can route on
-documented_priority without reading the text.
+routing_priority without reading the text.
 
 - Message with an error code (from the message, a threshold check or the quick
   reference): answer = key facts, short summary and the verbatim procedure.
 - Documentation question without a code: answer = the /query answer;
-  documented_priority "unknown", code_source "none".
+  routing_priority "unknown", code_source "none".
 - Unknown code (e.g. E-999): "Not found in the provided documentation.",
-  documented_priority "unknown".
+  routing_priority "unknown".
+- Code with a reported value that does not meet its documented condition:
+  value_check names the mismatch; a Routine code is then routed as "unknown".
 
 Errors: 422 invalid input, 503 Ollama not reachable, 500 anything else.
 """
@@ -75,15 +77,22 @@ class QueryResponse(BaseModel):
     code_source: Literal["message", "threshold", "quick_reference", "none"]
     code_conditional: bool = Field(description="Threshold code without a reported duration: "
                                                "handled as a precaution, not confirmed.")
-    documented_priority: Literal["Critical", "Routine", "unknown"] = Field(
-        description="Routing priority: the highest documented priority of the codes.")
-    priority_per_code: dict[str, str]
-    reason: str
+    routing_priority: Literal["Critical", "Routine", "unknown"] = Field(
+        description="Decides the route: the highest documented priority of the codes; \"unknown\" "
+                    "without a documented code or when a value contradicts a Routine code.")
+    routing_reason: str = Field(description='Short reason, e.g. "documented priority of E-404", '
+                                            '"value meets the condition of E-404", "value contradicts '
+                                            'E-403", "no code found", "code not in the documents".')
+    priority_per_code: dict[str, str] = Field(description="Documented priority of each code; "
+                                                          "never changed by the value check.")
     required_handling: str | None
     threshold_check: str | None
     summary: str
-    summary_replaced: bool = Field(description="The LLM summary contradicted the priority "
-                                               "and was replaced by a template.")
+    summary_replaced: bool = Field(description="The LLM summary was replaced by a template: it "
+                                               "contradicted the priority, or a value check failed.")
+    value_check: str | None = Field(description="A reported value that does not meet the documented "
+                                                "condition of a code from the message; names the code "
+                                                "whose condition it meets, if any.")
     procedures: list[Procedure]
 
     @classmethod
@@ -95,13 +104,14 @@ class QueryResponse(BaseModel):
             error_codes=result.error_codes,
             code_source=result.code_source,
             code_conditional=result.code_conditional,
-            documented_priority=result.documented_priority,
+            routing_priority=result.routing_priority,
+            routing_reason=result.routing_reason,
             priority_per_code=result.code_priorities,
-            reason=result.reason,
             required_handling=result.required_handling,
             threshold_check=result.condition,
             summary=result.summary,
             summary_replaced=result.summary_replaced,
+            value_check="\n".join(result.value_checks) or None,
             procedures=[Procedure(code=code, text=fact.value, source=SourceModel.of(fact.source))
                         for code, fact in result.procedures.items()],
         )

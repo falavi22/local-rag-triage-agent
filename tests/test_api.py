@@ -2,7 +2,7 @@
 
 The pipeline is replaced by the real document chunks, a fake retriever and a
 fake LLM, so the tests need neither Ollama nor an index. Priorities are checked
-on the field documented_priority, never in the answer text.
+on the field routing_priority, never in the answer text.
 """
 
 import urllib.error
@@ -44,7 +44,7 @@ def test_critical_message_returns_the_triage_fields(client_with) -> None:
     body = post(client_with(fake_llm("E-404 means the critical limit was exceeded.")),
                 QUESTIONS["q01"].question)  # Error E-404 at sensor 3: temperature exceeded
     assert body["error_codes"] == ["E-404"] and body["code_source"] == "message"
-    assert body["documented_priority"] == "Critical" and body["priority_per_code"] == {"E-404": "Critical"}
+    assert body["routing_priority"] == "Critical" and body["priority_per_code"] == {"E-404": "Critical"}
     assert body["required_handling"].startswith("Report to the shift supervisor within 15 minutes.")
     assert body["found"] and not body["code_conditional"] and not body["summary_replaced"]
     assert body["summary"] == "E-404 means the critical limit was exceeded."
@@ -66,14 +66,14 @@ def test_sources_carry_document_page_and_section(client_with) -> None:
 def test_routine_message(client_with) -> None:
     body = post(client_with(fake_llm("E-601 is Routine.")), QUESTIONS["q22"].question)
     assert (body["error_codes"], body["code_source"]) == (["E-601"], "quick_reference")
-    assert body["documented_priority"] == "Routine"
+    assert body["routing_priority"] == "Routine"
     assert "within 24 hours" in body["required_handling"]
 
 
 def test_several_codes_priority_per_code(client_with) -> None:
     body = post(client_with(fake_llm()), QUESTIONS["q09"].question)  # E-403 and E-405
     assert body["priority_per_code"] == {"E-403": "Routine", "E-405": "Critical"}
-    assert body["documented_priority"] == "Critical"  # routing priority
+    assert body["routing_priority"] == "Critical"  # routing priority
     assert [p["code"] for p in body["procedures"]] == ["E-403", "E-405"]
 
 
@@ -87,16 +87,34 @@ def test_documentation_question(client_with) -> None:
     body = post(client_with(fake_llm("The nominal airflow is 35 to 45 m³/h.")), QUESTIONS["q07"].question)
     assert body["answer"] == "The nominal airflow is 35 to 45 m³/h."  # the answer alone
     assert body["found"] and body["sources"]
-    assert (body["documented_priority"], body["code_source"], body["error_codes"]) == ("unknown", "none", [])
+    assert (body["routing_priority"], body["code_source"], body["error_codes"]) == ("unknown", "none", [])
     assert body["required_handling"] is None and body["procedures"] == []
+
+
+def test_value_check_field(client_with) -> None:
+    client = client_with(fake_llm("200 °C is above the critical limit of 350 °C."))
+    body = post(client, "E-404 at sensor 3, temperature 200 °C")
+    assert body["routing_priority"] == "Critical" and body["summary_replaced"]
+    assert body["value_check"].startswith("the reported value does not meet the documented condition of E-404")
+    assert "350 °C." not in body["summary"]
+    routine = post(client, "E-403 at S3, 360 °C for 40 s")
+    assert routine["error_codes"] == ["E-403", "E-404"] and routine["routing_priority"] == "Critical"
+    assert routine["priority_per_code"] == {"E-403": "Routine", "E-404": "Critical"}
+    assert "E-404 (Critical)" in routine["value_check"]
+    assert routine["routing_reason"] == "value meets the condition of E-404"
+    contradicted = post(client, "E-403 at S3, 200 °C for 40 s")
+    assert contradicted["routing_priority"] == "unknown"
+    assert contradicted["routing_reason"] == "value contradicts E-403"
+    assert contradicted["priority_per_code"] == {"E-403": "Routine"}  # documented, unchanged
+    assert post(client, QUESTIONS["q01"].question)["value_check"] is None
 
 
 def test_unknown_code_is_not_found_and_unknown(client_with) -> None:
     llm = fake_llm()
     body = post(client_with(llm), QUESTIONS["q16"].question)  # Error E-999 at sensor 3
     assert body["answer"] == NOT_FOUND_TEXT and not body["found"] and body["sources"] == []
-    assert body["error_codes"] == ["E-999"] and body["documented_priority"] == "unknown"
-    assert body["reason"] == "not documented – manual review required"
+    assert body["error_codes"] == ["E-999"] and body["routing_priority"] == "unknown"
+    assert body["routing_reason"] == "code not in the documents"
     assert llm.calls == []
 
 
@@ -147,4 +165,4 @@ def test_triage_endpoint_is_removed() -> None:
 def test_query_real(question_id: str, codes: list[str], priority: str) -> None:
     get_pipeline.cache_clear()
     body = post(TestClient(app), QUESTIONS[question_id].question)
-    assert (body["error_codes"], body["documented_priority"]) == (codes, priority)
+    assert (body["error_codes"], body["routing_priority"]) == (codes, priority)
