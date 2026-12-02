@@ -526,6 +526,14 @@ def test_run_config_names_every_setting() -> None:
     assert run_config(settings, 9) == "LLM=llm, embedding=emb, top_k=9, num_ctx=4096, seed=42"
 
 
+def test_procedure_title_appears_once(all_chunks, rules) -> None:
+    result = triage(QUESTIONS["q01"].question, FakeRetriever(all_chunks), rules, fake_llm())
+    text = result.answer_text()
+    title = result.procedures["E-404"].source.section  # "4.2 E-404 (critical temperature ...)"
+    assert text.count(title) == 1
+    assert "Procedure (Troubleshooting Guide, troubleshooting.pdf, page 2):\n" + title in text
+
+
 # --- summary guard -------------------------------------------------------------
 
 @pytest.mark.parametrize(("text", "kinds"), [

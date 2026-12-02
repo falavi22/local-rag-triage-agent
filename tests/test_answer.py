@@ -168,7 +168,16 @@ def test_steps_only_answer_is_found() -> None:
 def test_schema_and_prompt_ask_for_steps() -> None:
     assert "steps" in REPLY_SCHEMA["required"]
     assert REPLY_SCHEMA["properties"]["steps"] == {"type": "array", "items": {"type": "string"}}
-    assert 'Put the steps of a procedure in "steps"' in SYSTEM_PROMPT
+    assert 'Fill "steps" only when the excerpts contain a procedure' in SYSTEM_PROMPT
+    assert 'Otherwise leave "steps" empty; never write steps of your own.' in SYSTEM_PROMPT
+
+
+def test_prompts_name_no_domain() -> None:
+    # The documents decide the domain; the prompts stay neutral.
+    from app.rag.triage import SUMMARY_PROMPT
+    for prompt in (SYSTEM_PROMPT, SUMMARY_PROMPT):
+        assert "furnace" not in prompt and "the equipment described in the\ndocumentation" in prompt
+
 
 def test_answer_cites_only_the_selected_excerpts() -> None:
     llm = fake_llm({"found": True, "answer": "Reduce power to 30 %.", "sources": [3, 9]})

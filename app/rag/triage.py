@@ -161,7 +161,8 @@ class TriageResult:
         lines += ["", f"Summary: {self.summary}"]
         for procedure in self.procedures.values():
             s = procedure.source
-            lines += ["", f"Procedure ({s.document}, {s.file}, page {s.page}, section {s.section}):",
+            # The procedure text starts with its section title, so the heading omits it.
+            lines += ["", f"Procedure ({s.document}, {s.file}, page {s.page}):",
                       procedure.value]
         return "\n".join(lines)
 

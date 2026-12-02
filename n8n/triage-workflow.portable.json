@@ -169,7 +169,7 @@
             {
               "id": "07fe0827-831f-525e-9185-72df0800944e",
               "name": "email_text",
-              "value": "=Routine error (routing priority: Routine; {{ $json.routing_reason }}).\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\nRequired handling:\n{{ $json.required_handling }}\n\n{{ $json.answer }}\n\nSources:\n{{ ($json.sources || []).map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') }}",
+              "value": "=Routine error (routing priority: Routine; {{ $json.routing_reason }}).\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\n{{ $json.answer }}{{ ($json.sources || []).length ? '\\n\\nSources:\\n' + $json.sources.map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') : '' }}",
               "type": "string"
             }
           ]
@@ -192,7 +192,9 @@
         "subject": "={{ $json.email_subject }}",
         "emailFormat": "text",
         "text": "={{ $json.email_text }}",
-        "options": {}
+        "options": {
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
@@ -347,7 +349,7 @@
             {
               "id": "b997a5da-615a-5874-91fc-db1e382f5d38",
               "name": "email_text",
-              "value": "=CRITICAL error (routing priority: Critical; {{ $json.routing_reason }}).\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\nRequired handling:\n{{ $json.required_handling }}\n\n{{ $json.answer }}\n\nSources:\n{{ ($json.sources || []).map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') }}",
+              "value": "=CRITICAL error (routing priority: Critical; {{ $json.routing_reason }}).\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\n{{ $json.answer }}{{ ($json.sources || []).length ? '\\n\\nSources:\\n' + $json.sources.map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') : '' }}",
               "type": "string"
             }
           ]
@@ -370,7 +372,9 @@
         "subject": "={{ $json.email_subject }}",
         "emailFormat": "text",
         "text": "={{ $json.email_text }}",
-        "options": {}
+        "options": {
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
@@ -525,7 +529,7 @@
             {
               "id": "73314dbc-1bc8-5a61-bdb8-173c3e5f23af",
               "name": "email_text",
-              "value": "=Manual review required: no documented Routine or Critical routing priority for this message (see the routing reason), or the RAG API failed.\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}\n\n{{ $json.error ? 'API error: ' + (typeof $json.error === 'string' ? $json.error : ($json.error.message || JSON.stringify($json.error))) : 'Routing reason: ' + $json.routing_reason + '\\n\\n' + $json.answer + '\\n\\nSources:\\n' + ($json.sources || []).map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') }}",
+              "value": "=Manual review required: {{ $json.error ? 'RAG API error: ' + (typeof $json.error === 'string' ? $json.error : ($json.error.message || JSON.stringify($json.error))) : $json.routing_reason }}.\n\nMessage:\n{{ $('Incoming message').first().json.body.message }}{{ $json.error ? '' : '\\n\\n' + $json.answer }}{{ !$json.error && ($json.sources || []).length ? '\\n\\nSources:\\n' + $json.sources.map(s => '- ' + s.document + ' (' + s.filename + '), page ' + s.page + ', section ' + s.section).join('\\n') : '' }}",
               "type": "string"
             }
           ]
@@ -548,7 +552,9 @@
         "subject": "={{ $json.email_subject }}",
         "emailFormat": "text",
         "text": "={{ $json.email_text }}",
-        "options": {}
+        "options": {
+          "appendAttribution": false
+        }
       },
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,

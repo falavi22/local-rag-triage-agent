@@ -155,3 +155,48 @@ def test_expressions_are_valid_javascript() -> None:
     result = subprocess.run(["node", "-e", script], input=json.dumps(expressions()),
                             capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout
+
+
+# --- email texts --------------------------------------------------------------
+
+PREPARE = ["Prepare routine ticket", "Prepare critical escalation", MANUAL_REVIEW]
+SOURCE = {"document": "Troubleshooting Guide", "filename": "troubleshooting.pdf", "page": 2,
+          "section": "4.2 E-404"}
+RESULT = {"answer": "Error code: E-404\nRequired handling: Report within 15 minutes.",
+          "routing_reason": "documented priority of E-404", "sources": [SOURCE]}
+
+
+def render(template: str, item: dict) -> str:
+    """The email text n8n would build: each {{ ... }} evaluated with $json = item."""
+    script = ("const [t, json] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+              "const $ = () => ({first: () => ({json: {body: {message: 'MSG'}}})});"
+              "process.stdout.write(t.slice(1).replace(/\\{\\{(.*?)\\}\\}/gs,"
+              " (m, e) => String(new Function('$json', '$', 'return (' + e + ');')(json, $))));")
+    result = subprocess.run(["node", "-e", script], input=json.dumps([template, item]),
+                            capture_output=True, text=True, check=True)
+    return result.stdout
+
+
+def test_emails_have_no_n8n_footer() -> None:
+    for email in of_type("emailSend"):
+        assert email["parameters"]["options"] == {"appendAttribution": False}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+@pytest.mark.parametrize("prepare", PREPARE)
+def test_email_text(prepare: str) -> None:
+    template = assignments(prepare)["email_text"]
+    text = render(template, RESULT)
+    assert text.count("Required handling") == 1  # only in the API answer
+    assert "Sources:\n- Troubleshooting Guide (troubleshooting.pdf), page 2, section 4.2 E-404" in text
+    assert "Sources" not in render(template, {**RESULT, "sources": []})
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_manual_review_email_states_only_the_actual_reason() -> None:
+    template = assignments(MANUAL_REVIEW)["email_text"]
+    first_line = render(template, {**RESULT, "routing_reason": "value contradicts E-403"}).splitlines()[0]
+    assert first_line == "Manual review required: value contradicts E-403."
+    api_error = render(template, {"error": "connect ECONNREFUSED"})
+    assert api_error.splitlines()[0] == "Manual review required: RAG API error: connect ECONNREFUSED."
+    assert "Sources" not in api_error and "undefined" not in api_error
