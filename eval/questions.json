@@ -1,5 +1,5 @@
 {
-  "note": "Frozen evaluation set (approved 2026-11-30; key_facts added once on 2026-11-30 before any answer was generated). After seeing results, fix the system, not the questions. See REASONING.md.",
+  "note": "Frozen evaluation set (key_facts added once, before any answer was generated). After seeing results, fix the system, not the questions.",
   "questions": [
     {
       "id": "q01",
