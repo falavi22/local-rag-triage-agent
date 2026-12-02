@@ -668,6 +668,16 @@ an instance-specific ID, so it could not work on a fresh machine.
 - The workflow JSON is checked statically (tests/test_workflow.py); its n8n
   expressions are syntax-checked with Node.js when available. Running it needs
   Docker (user check).
+- End-to-end check by the user (2026-12-02), passed, on fresh n8n and Chroma
+  volumes with non-default ports (RAG_PORT=8003, N8N_PORT=5680): the import on
+  start works on a fresh machine without manual setup, and the configurable
+  ports do not affect the services inside the compose network. All five routes
+  behaved as designed: E-404 critical; the calibration symptom routine via the
+  quick reference (E-601); E-999 manual review with "not found" and no LLM call;
+  a documentation question (nominal airflow) manual review with a correct,
+  sourced answer; API stopped -> manual review with workflow_status api_error,
+  so an API failure never stops the workflow or yields a Routine route. All
+  five emails arrived in Mailpit.
 
 ## Step 7: audit of the triage rules (app/rag/rules.py, app/rag/triage.py)
 Every rule, pattern, word list and constant the triage decides with, including

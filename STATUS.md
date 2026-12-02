@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## v1 (tag `v1`)
 - End to end: FastAPI `POST /query` and `/triage`, n8n workflow
@@ -21,7 +21,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
 | 4 | Retrieval | done |
 | 5 | Answer generation and evaluation | done |
 | 6 | Triage | done |
-| 7 | Integration (API, n8n), removal of old RAG modules | in progress |
+| 7 | Integration (API, n8n), removal of old RAG modules | done |
 | 8 | Tests, README, `docker compose up` | open |
 
 ### Step 1 – Extraction
@@ -228,7 +228,7 @@ Dockerfile and compose.yaml are kept; the API response format stays compatible.
   overwritten by the new tests and restored from git at once; the new tests
   are in tests/test_rag_triage.py.
 
-### Step 7 – Integration (in progress)
+### Step 7 – Integration (done)
 Decisions (approved by the user):
 - n8n calls only POST /query, as the task asks. /query returns the triage facts
   as separate fields next to the answer (error codes, routing_priority,
@@ -324,15 +324,29 @@ Progress:
   conventions, specific); follow-up: missing type hints added, neutral summary
   prompt, punctuation symptoms generalised (tests), fixed unit list recorded as
   a known limitation.
-- Next: end-to-end check by the user (Docker), then Step 7 done.
+- End-to-end check by the user (2026-12-02), passed: fresh n8n and Chroma
+  volumes, RAG_PORT=8003 and N8N_PORT=5680. The credential and the workflow
+  were imported and published on start. Webhook results: E-404 -> critical;
+  calibration symptom -> routine via E-601 (quick reference); E-999 -> manual
+  review with "not found" and no LLM call; nominal airflow question -> manual
+  review with a correct answer and its source; rag-api-v2 stopped -> manual
+  review with workflow_status api_error. All five emails arrived in Mailpit.
+- Step 7 done.
+- Next: Step 8.
 
 ## Open questions
-- Step 7: end-to-end check by the user on fresh volumes (`docker compose down
-  -v && docker compose up -d`): models pulled from EMBEDDING_MODEL and
-  OLLAMA_MODEL, index built by app.rag.index, credential and workflow imported
-  and published, then the webhook with q01 (critical), q22 (routine), q16 E-999
-  (manual_review), q07 (manual_review) and one message with rag-api-v2 stopped
-  (manual_review, workflow_status api_error); emails in the Mailpit inbox.
+- Step 8, findings from the end-to-end check (2026-12-02), not fixed yet:
+  1. Before the final evaluation: the /query answer to the nominal airflow
+     question contained two invented steps that are not in the documents. The
+     prompt (SYSTEM_PROMPT, app/rag/answer.py) must say to fill "steps" only
+     when the excerpts contain a procedure and to leave it empty otherwise.
+  2. Remove the n8n attribution footer from the emails.
+  3. Omit the "Sources" heading in the emails when there are no sources.
+  4. The first line of the manual-review email states only the actual reason:
+     the routing reason, or the API error.
+  5. The "Required handling" line and the procedure heading appear twice in
+     the emails (email header and API answer); fix only if simple.
+  6. README: n8n asks for an owner account on the first visit of the editor.
 - Step 8: README known limitation: triage summaries of the small model (q05,
   q06 retell steps, q06 distorts a condition, q15 wrong section, q20 states a
   temperature the documents do not give); no further summary tuning
